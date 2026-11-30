@@ -1,11 +1,11 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
-import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
+import { useRef, type CSSProperties, type ReactNode } from "react";
+import { closestCenter, DndContext, KeyboardSensor, MouseSensor, TouchSensor, PointerSensor, useSensor, useSensors, type CollisionDetection, type DragEndEvent, type KeyboardCoordinateGetter } from "@dnd-kit/core";
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
-export function SortableList({ ids, onReorder, children, strategy = "vertical", rowDrag = false }: { ids: string[]; onReorder(ids: string[]): void; children: ReactNode; strategy?: "vertical" | "rect"; rowDrag?: boolean }) {
+export function SortableList({ ids, onReorder, children, strategy = "vertical", rowDrag = false, pageTabDrop = false }: { ids: string[]; onReorder(ids: string[]): void; children: ReactNode; strategy?: "vertical" | "rect"; rowDrag?: boolean; pageTabDrop?: boolean }) {
   // Expanded tree branches have different heights. Align centers explicitly so
   // keyboard movement selects the next sibling rather than the expanded source.
   const rowCoordinates: KeyboardCoordinateGetter = (event, args) => {
@@ -29,7 +29,38 @@ export function SortableList({ ids, onReorder, children, strategy = "vertical", 
     useSensor(KeyboardSensor, { coordinateGetter: rowCoordinates }),
   );
 
+  const tabTarget = useRef<{ node: HTMLElement; x: number } | null>(null);
+  const displayedTarget = useRef<HTMLElement | null>(null);
+  const updateTarget = () => {
+    const target = tabTarget.current;
+    if (displayedTarget.current && displayedTarget.current !== target?.node) {
+      displayedTarget.current.dispatchEvent(new CustomEvent("notebook:page-tab-hover", { detail: null }));
+    }
+    displayedTarget.current = target?.node ?? null;
+    target?.node.dispatchEvent(new CustomEvent("notebook:page-tab-hover", { detail: target.x }));
+  };
+  const clearTarget = () => {
+    tabTarget.current = null;
+    updateTarget();
+  };
+  const collision: CollisionDetection = (args) => {
+    if (pageTabDrop && args.pointerCoordinates) {
+      const { x, y } = args.pointerCoordinates;
+      const hits = document.elementsFromPoint(x, y);
+      const node = hits.find((element): element is HTMLElement => element instanceof HTMLElement && element.hasAttribute("data-page-tab-drop"));
+      tabTarget.current = node ? { node, x } : null;
+      if (node) return [];
+      if (!hits.some(element => element.matches(".notebook-document-list"))) return [];
+    }
+    return closestCenter(args);
+  };
   function dragEnd(event: DragEndEvent) {
+    const target = tabTarget.current;
+    clearTarget();
+    if (target) {
+      target.node.dispatchEvent(new CustomEvent("notebook:page-tab-drop", { detail: { id: String(event.active.id), x: target.x } }));
+      return;
+    }
     const { active, over } = event;
     if (!over || active.id === over.id) return;
     const oldIndex = ids.indexOf(String(active.id));
@@ -37,7 +68,7 @@ export function SortableList({ ids, onReorder, children, strategy = "vertical", 
     if (oldIndex >= 0 && newIndex >= 0) onReorder(arrayMove(ids, oldIndex, newIndex));
   }
 
-  return <DndContext sensors={rowDrag ? rowSensors : sensors} collisionDetection={closestCenter} onDragEnd={dragEnd}>
+  return <DndContext sensors={rowDrag ? rowSensors : sensors} collisionDetection={collision} onDragMove={pageTabDrop ? updateTarget : undefined} onDragCancel={clearTarget} onDragEnd={dragEnd}>
     <SortableContext items={ids} strategy={strategy === "rect" ? rectSortingStrategy : verticalListSortingStrategy}>{children}</SortableContext>
   </DndContext>;
 }

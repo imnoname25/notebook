@@ -28,8 +28,7 @@ import type { DocumentHistory } from "./use-document-tabs";
 import { useWorkspaceTabs } from "./use-workspace-tabs";
 import { WorkspaceEditors } from "./workspace-editors";
 import type { WorkspacePaneId } from "@/lib/split-workspace";
-import { parseTabSession, tabSessionKey, type DocumentTab } from "@/lib/document-tabs";
-import { DocumentTabs } from "./document-tabs";
+import { parseTabSession, tabSessionKey, type TabOpenIntent } from "@/lib/document-tabs";
 import { DesktopPanelResizers } from "./desktop-panel-resizers";
 import { NotebookSidebar } from "./notebook-sidebar";
 import { PageList } from "./page-list";
@@ -54,6 +53,7 @@ import { SettingsDialog } from "./settings-dialog";
 import { DesktopAppHeader } from "./desktop-app-header";
 import { MobileAppHeader } from "./mobile-app-header";
 import { WorkspaceNavigation } from "./workspace-navigation";
+import { copyPageUrl } from "./copy-page-url";
 import { PrintDialog } from "./print-dialog";
 import { NotebookOverview } from "./notebook-overview";
 import { MobileOutlineSheet } from "./page-outline";
@@ -224,7 +224,13 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
   const [notice, setNotice] = useState("");
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [templateManagerOpen, setTemplateManagerOpen] = useState(false);
-  const [printOpen, setPrintOpen] = useState(false);
+  const [printPageId, setPrintPageId] = useState<string | null>(null);
+  const printOpen = printPageId !== null;
+  const closePrint = () => setPrintPageId(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyNoticeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyNoticeTimer.current), []);
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [outline, setOutline] = useState<PageOutlineItem[]>([]);
@@ -473,6 +479,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
     setScreen("workspace");
     setActiveNotebookId(notebookId);
     setActiveSectionId(null);
+    clearActive();
     activePageRef.current = null;
     setActivePage(null);
     setOutline([]);
@@ -486,6 +493,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
     setScreen("workspace");
     setActiveNotebookId(section.notebookId);
     setActiveSectionId(section.id);
+    clearActive();
     activePageRef.current = null;
     setActivePage(null);
     setOutline([]);
@@ -540,7 +548,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
       if (page) { const book = notebooks.find(item => item.sections.some(section => section.id === page.sectionId));if (book) setActiveNotebookId(book.id);setActiveSectionId(page.sectionId); }
     }, onController: registerEditorController, report, notice: setNotice,
   });
-  const { syncActive, active: workspacePane } = workspace;
+  const { syncActive, clearActive, active: workspacePane } = workspace;
   useLayoutEffect(() => { syncActive(activePage); }, [activePage, workspacePane, syncActive]);
   const tabs = { ...workspace.controller(workspace.active), leave: workspace.leave };
   const openTab = workspace.open;const restoreTabs = workspace.restore;const leaveTabs = workspace.leave;
@@ -571,7 +579,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
       setMobileView("navigation");
     }
   }, []);
-  const openPageById = useCallback(async (id: string, history: DocumentHistory = "push", mode: DocumentTab["mode"] = "preview") => { const opened = await openTab(id, mode, history);const block = blockIdFromHash(location.hash);if (opened && block) editorController.current?.scrollToBlock(block);return opened; }, [openTab]);
+  const openPageById = useCallback(async (id: string, history: DocumentHistory = "push", intent: TabOpenIntent = "current") => { const opened = await openTab(id, intent, history);const block = blockIdFromHash(location.hash);if (opened && block) editorController.current?.scrollToBlock(block);return opened; }, [openTab]);
   const search = useWorkspaceSearch({ leave: leaveTabs, setScreen });
   const { open: openSearch, back: backSearch } = search;
   const openGlobalSearch = useCallback((patch?: Partial<WorkspaceSearch>) => {
@@ -606,12 +614,6 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
     });
   }, [notebooks, initialLocation, restoreTabs, restoreSearch]);
 
-  const openPage = useCallback(
-    (page: PageSummary, history: "push" | "replace" | "none" = "push") =>
-      openPageById(page.id, history),
-    [openPageById],
-  );
-
   useEffect(() => {
     const pop = () => {
       setQuickSearchOpen(false);setFocusMode(false);
@@ -623,12 +625,13 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
       const view = params.get("view");
       if (view === "today" || view === "stickers") { void leaveTabs(() => { setScreen(view);setMobileView("navigation"); });return; }
       const pageId = pageIdFromPath(window.location.pathname);
-      if (pageId) void openPageById(pageId, "none", "permanent");
+      if (pageId) void openPageById(pageId, "none");
       else {
         void leaveTabs(() => {
         setScreen("workspace");
         setActiveNotebookId(params.get("notebook"));setActiveSectionId(params.get("section"));
         setMobileView(params.has("notebook") ? "pages" : "navigation");
+        clearActive();
         activePageRef.current = null;
         setActivePage(null);
         });
@@ -636,7 +639,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
     };
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
-  }, [openPageById, leaveTabs, restoreSearch]);
+  }, [openPageById, leaveTabs, restoreSearch, clearActive]);
 
   useEffect(() => {
     const androidWindow = window as Window & {
@@ -698,7 +701,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
         else if (state.settingsOpen) setSettingsOpen(false);
         else if (state.templatePickerOpen) setTemplatePickerOpen(false);
         else if (state.templateManagerOpen) setTemplateManagerOpen(false);
-        else if (state.printOpen) setPrintOpen(false);
+        else if (state.printOpen) setPrintPageId(null);
         return "HANDLED";
       }
       setFocusMode(false);
@@ -772,7 +775,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
         }),
       );
       setPages((items) => [...items, page]);
-      await openPageById(page.id, "push", "permanent");
+      await openPageById(page.id, "push");
     } catch (cause) {
       report(cause);
     }
@@ -789,7 +792,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
       );
       setPages((items) => [...items, page]);
       setTemplatePickerOpen(false);
-      await openPageById(page.id, "push", "permanent");
+      await openPageById(page.id, "push");
     } catch (cause) {
       report(cause);
     }
@@ -846,8 +849,6 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
   async function runAction(
     action:
       | "rename"
-      | "up"
-      | "down"
       | "delete"
       | "history"
       | "move"
@@ -855,7 +856,6 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
       | "appearance"
       | "template"
       | "open-tab"
-      | "open-right"
       | "print",
   ) {
     const target = actionTarget;
@@ -884,7 +884,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
             );
             await loadNotebooks();
           }
-        } else await reorderNotebooks(target.item, action === "up" ? -1 : 1);
+        }
       } else if (target.type === "section") {
         if (action === "appearance") {
           setAppearanceSection(target.item);
@@ -913,10 +913,9 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
             await api(`/api/sections/${target.item.id}`, jsonOptions("DELETE"));
             await loadNotebooks();
           }
-        } else await reorderSections(target.item, action === "up" ? -1 : 1);
+        }
       } else {
-        if (action === "open-right") { if (!workspace.split) workspace.enable();await workspace.open(target.item.id, "permanent", "push", "right");return; }
-        if (action === "open-tab") { await openPageById(target.item.id, "push", "permanent");return; }
+        if (action === "open-tab") { await openPageById(target.item.id, "push", "new");return; }
         if (action === "appearance") {
           setAppearancePage(target.item);
           return;
@@ -937,9 +936,8 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
           return;
         }
         if (action === "print") {
-          if (activePageRef.current?.id !== target.item.id)
-            await openPage(target.item);
-          setPrintOpen(true);
+          if (!await openPageById(target.item.id)) return;
+          setPrintPageId(target.item.id);
           return;
         }
         if (action === "move") {
@@ -952,7 +950,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
           return;
         }
         if (action === "history") {
-          if (!await openPageById(target.item.id, "push", "permanent")) return;
+          if (!await openPageById(target.item.id, "push")) return;
           setHistoryPageId(target.item.id);setHistoryOpen(true);
           return;
         }
@@ -967,7 +965,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
               (left, right) => left.sortOrder - right.sortOrder,
             ),
           );
-          await openPageById(page.id, "push", "permanent");
+          await openPageById(page.id, "push");
           return;
         }
         if (action === "rename") {
@@ -998,42 +996,13 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
               await openPageById(target.item.id, "replace");
             }));
           }
-        } else await reorderPages(target.item, action === "up" ? -1 : 1);
+        }
       }
     } catch (cause) {
       report(cause);
     }
   }
 
-  async function reorderNotebooks(item: Notebook, delta: number) {
-    const ordered = [...notebooks].sort((a, b) => a.sortOrder - b.sortOrder);
-    const index = ordered.findIndex((n) => n.id === item.id);
-    const other = ordered[index + delta];
-    if (!other) return;
-    const ids = ordered.map((entry) => entry.id);
-    [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
-    await saveNotebookOrder(ids);
-  }
-  async function reorderSections(item: Section, delta: number) {
-    const siblings = (activeNotebook?.sections ?? [])
-      .filter((s) => s.parentId === item.parentId)
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-    const index = siblings.findIndex((s) => s.id === item.id);
-    const other = siblings[index + delta];
-    if (!other) return;
-    const ids = siblings.map((entry) => entry.id);
-    [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
-    await saveSectionOrder(item.notebookId, item.parentId, ids);
-  }
-  async function reorderPages(item: PageSummary, delta: number) {
-    const ordered = [...pages].sort((a, b) => a.sortOrder - b.sortOrder);
-    const index = ordered.findIndex((p) => p.id === item.id);
-    const other = ordered[index + delta];
-    if (!other) return;
-    const ids = ordered.map((entry) => entry.id);
-    [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
-    await savePageOrder(ids);
-  }
   async function saveNotebookOrder(ids: string[]) {
     const snapshot = notebooks;
     setNotebooks((items) =>
@@ -1197,34 +1166,18 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
           `/api/pages/${target.id}/move`,
           jsonOptions("POST", { destinationSectionId: destinationId }),
         );
-        const notebook = notebooks.find((item) =>
-          item.sections.some((section) => section.id === destinationId),
-        );
         setPages((items) => items.filter((item) => item.id !== target.id));
-        setActiveNotebookId(notebook?.id ?? null);
-        setActiveSectionId(destinationId);
         workspace.updatePage(page);
-        activePageRef.current = page;
-        setActivePage(page);
-        setMobileView("editor");
-        setNavigationOpen(false);
-        setPageUrl(page.id, "replace");
-        await tabs.open(page.id, "permanent", "replace");
+        await openPageById(page.id, "replace");
         setUndoAction(createReversibleAction(t("undo.moved"), async () => {
           await workspace.editorFor(target.id)?.flush(false);
           const { page: restored } = await api<{ page: PageDocument }>(
             `/api/pages/${target.id}/move`,
             jsonOptions("POST", { destinationSectionId: sourceSectionId }),
           );
-          const sourceNotebook = notebooks.find((item) => item.sections.some((section) => section.id === sourceSectionId));
-          setActiveNotebookId(sourceNotebook?.id ?? null);
-          setActiveSectionId(sourceSectionId);
           workspace.updatePage(restored);
-          activePageRef.current = restored;
-          setActivePage(restored);
           setWorkspaceRevision((value) => value + 1);
-          setPageUrl(restored.id, "replace");
-          await tabs.open(restored.id, "permanent", "replace");
+          await openPageById(restored.id, "replace");
         }));
       } else {
         const sourceNotebookId = target.currentNotebookId;
@@ -1264,20 +1217,14 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
     });
   }
 
-  async function copyPageLink(page: PageSummary) {
-    const link = `${window.location.origin}${getPageHref(page.id)}`;
+  async function copyPageLink(page: PageSummary, dialog: HTMLElement | null) {
+    const link = new URL(getPageHref(page.id), window.location.origin).href;
+    window.clearTimeout(copyNoticeTimer.current);
+    setLinkCopied(false);
     try {
-      if (navigator.clipboard?.writeText)
-        await navigator.clipboard.writeText(link);
-      else {
-        const field = document.createElement("textarea");
-        field.value = link;
-        document.body.appendChild(field);
-        field.select();
-        document.execCommand("copy");
-        field.remove();
-      }
-      setNotice("Ссылка на страницу скопирована");
+      await copyPageUrl(link, dialog);
+      setLinkCopied(true);
+      copyNoticeTimer.current = window.setTimeout(() => setLinkCopied(false), 3000);
     } catch {
       report(new Error("Не удалось скопировать ссылку"));
     }
@@ -1378,6 +1325,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
     window.history.replaceState(null, "", WORKSPACE_ROOT_HREF);
     if (startScreen === "notebooks") {
       setActiveSectionId(null);
+      clearActive();
       activePageRef.current = null;
       setActivePage(null);
       setMobileView("navigation");
@@ -1490,7 +1438,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
         onTheme={() => setTheme(nextTheme(theme))} onLogout={() => void logout()} onError={report}/>
       {error && (
         <button
-          className="bg-destructive px-4 py-2 text-left text-sm text-white"
+          className="notebook-no-print bg-destructive px-4 py-2 text-left text-sm text-white"
           onClick={() => setError("")}
         >
           {error} · нажмите, чтобы закрыть
@@ -1498,7 +1446,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
       )}
       {notice && (
         <button
-          className="bg-accent px-4 py-2 text-left text-sm"
+          className="notebook-no-print bg-accent px-4 py-2 text-left text-sm"
           onClick={() => setNotice("")}
         >
           {notice} · нажмите, чтобы закрыть
@@ -1610,11 +1558,11 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
           </>
         )}
         <div data-mobile-screen="editor" className={cn("min-h-0 min-w-0", mobileView !== "editor" && "hidden md:block")} style={screen === "workspace" ? undefined : { display: "none" }}>
-          {activeNotebook && !activeSection && !activePage && mobileView !== "editor" && !workspace.split && <div className="flex h-full min-h-0 flex-col"><DocumentTabs controller={tabs}/><div className="min-h-0 flex-1"><NotebookOverview notebook={activeNotebook} revision={workspaceRevision} onSection={openSection} onPage={(id) => void openPageById(id).catch(report)} onAddSection={() => void addSection(activeNotebook.id)} onError={report} onBack={openNavigation}/></div></div>}
-          <WorkspaceEditors workspace={workspace} notebooks={notebooks} blocked={authLeaving} onActiveOutline={setOutline} enabled={studioTheme} suspended={templateManagerOpen || screen !== "workspace" || Boolean(activeNotebook && !activeSection && !activePage && mobileView !== "editor" && !workspace.split)} renderBase={overrides => <EditorPane
+          <WorkspaceEditors workspace={workspace} notebooks={notebooks} blocked={authLeaving} onActiveOutline={setOutline} focusMode={focusMode} onFocusToggle={() => setFocusMode(value => !value)} suspended={templateManagerOpen || screen !== "workspace"} renderBase={overrides => <EditorPane
                 userId={user.id}
                 searchMatch={searchMatch?.pageId === overrides.page?.id ? searchMatch : null}
                 onSearchMatchClose={() => setSearchMatch(null)}
+                emptyContent={activeNotebook && !activeSection && mobileView !== "editor" && !workspace.split ? <NotebookOverview notebook={activeNotebook} revision={workspaceRevision} onSection={openSection} onPage={(id) => void openPageById(id).catch(report)} onAddSection={() => void addSection(activeNotebook.id)} onError={report} onBack={openNavigation}/> : undefined}
                 page={activePage}
                 navigationBusy={authLeaving}
                 notebook={activeNotebook}
@@ -1638,14 +1586,12 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
                   if (window.matchMedia(studio ? "(max-width: 1199px)" : "(max-width: 1023px)").matches) setOutlineOpen(true);
                   else setOutlineVisible((value) => !value);
                 }}
-                focusMode={focusMode}
-                onFocusToggle={() => setFocusMode((value) => !value)}
                 onOutlineSelect={(id) => editorController.current?.scrollToBlock(id)}
                 onCreatePage={() => void addPage()}
-                onInternalNavigate={async (pageId, permanent, blockId) => {
+                onInternalNavigate={async (pageId, blockId) => {
                   try {
                     if (blockId) pendingBlock.current = { pageId, blockId };
-                    const opened = await openPageById(pageId, "push", permanent ? "permanent" : "preview");
+                    const opened = await openPageById(pageId);
                     if (!opened) { pendingBlock.current = null;throw new Error("Не удалось открыть документ"); }
                     if (blockId) {
                       window.history.replaceState(null, "", getPageHref(pageId, blockId));
@@ -1714,8 +1660,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
                 <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => {
                   void togglePageFavorite(actionTarget.item);
                   setActionTarget(null);
-                }}>{actionTarget.item.isFavorite ? "Убрать из избранного" : "Добавить в избранное"}</button>
-                <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => void runAction("open-right")}>Открыть справа</button></>}
+                }}>{actionTarget.item.isFavorite ? "Убрать из избранного" : "Добавить в избранное"}</button></>}
             <button
               className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
               onClick={() => void runAction("rename")}
@@ -1806,8 +1751,8 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
                 </button>
                 <button
                   className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
-                  onClick={() => {
-                    void copyPageLink(actionTarget.item);
+                  onClick={event => {
+                    void copyPageLink(actionTarget.item, event.currentTarget.closest<HTMLElement>('[role="dialog"]'));
                     setActionTarget(null);
                   }}
                 >
@@ -1816,18 +1761,21 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
                 </button>
                 <a
                   className="block w-full rounded-lg px-3 py-2 text-sm hover:bg-accent"
+                  onClick={() => setActionTarget(null)}
                   href={`/api/data/export/page/${actionTarget.item.id}?format=markdown`}
                 >
                   Экспортировать страницу · Markdown
                 </a>
                 <a
                   className="block w-full rounded-lg px-3 py-2 text-sm hover:bg-accent"
+                  onClick={() => setActionTarget(null)}
                   href={`/api/data/export/page/${actionTarget.item.id}?format=html`}
                 >
                   Экспортировать страницу · standalone HTML
                 </a>
                 <a
                   className="block w-full rounded-lg px-3 py-2 text-sm hover:bg-accent"
+                  onClick={() => setActionTarget(null)}
                   href={`/api/data/export/page/${actionTarget.item.id}?format=json`}
                 >
                   Экспортировать страницу · Notebook JSON
@@ -1835,28 +1783,10 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
               </>
             )}
             <button
-              className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
-              onClick={() => void runAction("up")}
-            >
-              Переместить выше
-            </button>
-            <button
-              className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
-              onClick={() => void runAction("down")}
-            >
-              Переместить ниже
-            </button>
-            <button
               className="block w-full rounded-lg px-3 py-2 text-left text-sm text-destructive hover:bg-accent"
               onClick={() => void runAction("delete")}
             >
               Переместить в корзину
-            </button>
-            <button
-              className="mt-1 block w-full rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent"
-              onClick={() => setActionTarget(null)}
-            >
-              Отмена
             </button>
           </Dialog.Content>
         </Dialog.Portal>}
@@ -1968,7 +1898,8 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
         onOpenChange={setTemplateManagerOpen}
         onError={report}
       />
-      <PrintDialog open={printOpen} onOpenChange={setPrintOpen} />
+      {linkCopied && <div role="status" className="notebook-no-print pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg bg-popover px-4 py-2 text-sm text-popover-foreground shadow-md">Ссылка скопирована</div>}
+      {printPageId && <PrintDialog pageId={printPageId} onClose={closePrint} onError={report} />}
       <MobileOutlineSheet
         open={outlineOpen}
         items={outline}

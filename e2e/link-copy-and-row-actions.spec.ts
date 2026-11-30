@@ -106,6 +106,10 @@ test("desktop rows retain buttons, right click, keyboard actions, and focus retu
   await expect(page.getByRole("dialog", { name: note.title })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(pageRow).toBeFocused();
+  await pageRow.click({ button: "right" });
+  await expect(page.getByRole("dialog", { name: note.title })).toBeVisible();
+  await page.mouse.click(1, 1);
+  await expect(page.getByRole("dialog", { name: note.title })).toBeHidden();
 });
 
 test.describe("touch row actions", () => {
@@ -143,10 +147,10 @@ test.describe("touch row actions", () => {
       }
       const sectionActions = await hold(sectionRow, section.title);
       await expect(sectionActions.getByRole("button", { name: "Добавить вложенный раздел" })).toBeVisible();
-      await sectionActions.getByRole("button", { name: "Отмена", exact: true }).tap();
+      await page.keyboard.press("Escape");
       await navigation.getByRole("button", { name: "Действия разделов", exact: true }).tap();
       await sectionRow.tap();
-      await sectionActions.getByRole("button", { name: "Отмена", exact: true }).tap();
+      await page.keyboard.press("Escape");
       await sectionRow.tap();
 
       const list = page.locator(".notebook-document-list");
@@ -175,11 +179,14 @@ test.describe("touch row actions", () => {
 
       const actions = await hold(row, note.title);
       await expect(actions.getByRole("button", { name: "Переместить", exact: true })).toBeVisible();
+      for (const removed of ["Открыть справа", "Переместить выше", "Переместить ниже", "Отмена"]) {
+        await expect(actions.getByText(removed, { exact: true })).toHaveCount(0);
+      }
       await actions.getByRole("button", { name: "Добавить в избранное", exact: true }).tap();
       await expect(list.locator(`[data-page-title="${note.title}"] .notebook-favorite-indicator`)).toBeVisible();
       await page.getByRole("button", { name: "Действия страниц", exact: true }).tap();
       await row.tap();
-      await page.getByRole("dialog", { name: note.title }).getByRole("button", { name: "Отмена", exact: true }).tap();
+      await page.keyboard.press("Escape");
       await row.tap();
       await expect(page.getByRole("textbox", { name: "Название страницы", exact: true })).toHaveValue(note.title);
     });
@@ -197,4 +204,84 @@ test.describe("touch row actions", () => {
     await expect(page.getByRole("button", { name: `Действия страницы ${note.title}` })).toBeVisible();
     await expect(page.getByRole("button", { name: "Действия страниц", exact: true })).toHaveCount(0);
   });
+});
+
+test("page link copies the absolute URL with Clipboard API or the dialog-safe fallback", async ({ page, context, baseURL }) => {
+  if (baseURL && new URL(baseURL).protocol === "https:") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const { note } = await fixture(page);
+  const action = () => page.getByRole("button", { name: `Действия страницы ${note.title}`, exact: true });
+  const expected = new URL(`/pages/${note.id}`, baseURL).href;
+  await page.goto(`/pages/${note.id}`);
+  const secure = await page.evaluate(() => window.isSecureContext);
+  const origin = new URL(expected);
+  expect(secure).toBe(origin.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname));
+  if (secure) {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await action().click();
+    await page.getByRole("button", { name: "Копировать ссылку", exact: true }).click();
+    await expect(page.getByText("Ссылка скопирована", { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(expected);
+  }
+  await page.reload();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    document.addEventListener("copy", () => {
+      const field = document.activeElement;
+      if (field instanceof HTMLTextAreaElement) {
+        document.body.dataset.copiedPageUrl = field.value.slice(field.selectionStart, field.selectionEnd);
+        document.body.dataset.copyInsideDialog = String(Boolean(field.closest('[role="dialog"]')));
+      }
+    });
+  });
+  await action().click();
+  await page.getByRole("button", { name: "Копировать ссылку", exact: true }).click();
+  await expect(page.getByText("Ссылка скопирована", { exact: false })).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute("data-copied-page-url", expected);
+  await expect(page.locator("body")).toHaveAttribute("data-copy-inside-dialog", "true");
+  await page.evaluate(() => { document.execCommand = () => false; });
+  await action().click();
+  await page.getByRole("button", { name: "Копировать ссылку", exact: true }).click();
+  await expect(page.getByText("Не удалось скопировать ссылку", { exact: false })).toBeVisible();
+  await expect(page.getByText("Ссылка скопирована", { exact: false })).toHaveCount(0);
+});
+
+test("print opens the selected note and the PDF includes formatted content without app controls", async ({ page }, info) => {
+  const { section, note } = await fixture(page);
+  const other = z.object({ page: entity }).parse(await page.request.post("/api/pages", {
+    data: { sectionId: section.id, title: "Unprinted note" },
+  }).then(response => response.json())).page;
+  expect((await page.request.patch(`/api/pages/${note.id}`, {
+    data: { expectedRevision: note.revision, content: [
+      { id: "print-bold", type: "paragraph", content: [{ type: "text", text: "Bold print text", styles: { bold: true } }] },
+      { id: "print-table", type: "table", content: { type: "tableContent", rows: [{ cells: [[{ type: "text", text: "Printed table cell", styles: {} }]] }] } },
+      { id: "print-image", type: "image", props: { url: "/icons/icon-192.png", previewWidth: 100 } },
+    ] },
+  })).ok()).toBe(true);
+  await page.addInitScript(() => {
+    window.print = () => {
+      document.body.dataset.printedPage = document.querySelector<HTMLElement>("[data-print-selected]")?.dataset.pageId;
+
+    };
+  });
+  await page.goto(`/pages/${other.id}`);
+  await page.getByRole("button", { name: `Действия страницы ${note.title}`, exact: true }).click();
+  await page.getByRole("button", { name: "Экспорт → Печать / PDF", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Печать / PDF", exact: true });
+  await dialog.getByRole("button", { name: "Печать", exact: true }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-printed-page", note.id);
+  await expect(dialog).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  const printed = page.locator(".notebook-print-document");
+  await expect(printed.locator(".notebook-print-title")).toHaveText(note.title);
+  await expect(printed.locator(".notebook-print-title")).toBeVisible();
+  await expect(printed.locator(".bn-editor strong")).toHaveText("Bold print text");
+  await expect(printed.locator(".bn-editor table")).toContainText("Printed table cell");
+  await expect(printed.locator(".bn-editor img")).toBeVisible();
+  for (const selector of [".notebook-page-list", ".document-tabs", ".notebook-breadcrumbs", ".notebook-page-title-input", ".editor-formatting-host"]) {
+    await expect(page.locator(selector).first()).toBeHidden();
+  }
+  const pdf = await page.pdf({ path: info.outputPath("notebook-print.pdf"), preferCSSPageSize: true });
+  expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(printed).toHaveCount(0);
 });

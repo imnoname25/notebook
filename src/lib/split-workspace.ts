@@ -7,6 +7,6 @@ export const splitPreferenceSchema = z.object({ split: z.boolean(), active: z.en
 export const DEFAULT_SPLIT = { split: false, active: "left", ratio: 0.5 } as const;
 export function mergePaneTabs(first: TabState, second: TabState): TabState {
   const seen = new Set(first.tabs.map(tab => tab.pageId));
-  const tabs = [...first.tabs, ...second.tabs.filter(tab => !seen.has(tab.pageId)).map(tab => ({ ...tab, mode: "permanent" as const }))];
+  const tabs = [...first.tabs, ...second.tabs.filter(tab => !seen.has(tab.pageId))];
   return { tabs: [...tabs.filter(tab => tab.pinned), ...tabs.filter(tab => !tab.pinned)], activePageId: first.activePageId ?? second.activePageId };
 }

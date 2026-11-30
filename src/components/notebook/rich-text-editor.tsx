@@ -92,7 +92,7 @@ export function RichTextEditor({
   onSaved(page: PageDocument): void;
   onController(controller: EditorSaveController | null): void;
   onAdjacentNavigate?(pageId: string): Promise<void>;
-  onInternalNavigate(pageId: string, permanent?: boolean, blockId?: string): Promise<void>;
+  onInternalNavigate(pageId: string, blockId?: string): Promise<void>;
   onOutlineChange(items: PageOutlineItem[]): void;
   searchMatch?: DocumentSearchRequest | null;
   onSearchMatchClose(): void;
@@ -227,7 +227,6 @@ export function RichTextEditor({
     writer.current!.update(payload);
     if (localTimer.current) clearTimeout(localTimer.current);
     localTimer.current = setTimeout(() => void persistLocal().catch(localError), 300);
-    window.dispatchEvent(new CustomEvent("notebook:document-dirty", { detail: page.id }));
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       timer.current = null;
@@ -478,7 +477,7 @@ export function RichTextEditor({
           Изменено {new Date(page.updatedAt).toLocaleString("ru")}
         </time>
         <span
-          className="flex min-h-6 shrink-0 items-center gap-1 text-[13.5px] text-muted-foreground/90 md:text-[12.5px]"
+          className="notebook-no-print flex min-h-6 shrink-0 items-center gap-1 text-[13.5px] text-muted-foreground/90 md:text-[12.5px]"
           aria-live="polite"
         >
           {status === "saving" && (
@@ -530,7 +529,7 @@ export function RichTextEditor({
           const pageId = pageIdFromPath(url.pathname);
           if (!pageId || url.origin !== window.location.origin) return;
           event.preventDefault();
-          void onInternalNavigate(pageId, event.ctrlKey || event.metaKey, blockIdFromHash(url.hash) ?? undefined).catch(() => {
+          void onInternalNavigate(pageId, blockIdFromHash(url.hash) ?? undefined).catch(() => {
             anchor.dataset.broken = "true";
           });
         }}
@@ -566,7 +565,7 @@ export function RichTextEditor({
           setLinkPreview(null);
         }}
       >
-        <PageLinksProvider ids={[...internalPageIdsInContent(editor.document)]} adjacent={Boolean(onAdjacentNavigate)} navigate={(id, adjacent, permanent) => adjacent && onAdjacentNavigate ? onAdjacentNavigate(id) : onInternalNavigate(id, permanent)}><EditorActivityContext.Provider value={paneActive}><LiveWidgetPageContext.Provider value={page.id}><div ref={setBlockActionsHost} className="notebook-block-actions-host"/><BlockNoteView
+        <PageLinksProvider ids={[...internalPageIdsInContent(editor.document)]} adjacent={Boolean(onAdjacentNavigate)} navigate={(id, adjacent) => adjacent && onAdjacentNavigate ? onAdjacentNavigate(id) : onInternalNavigate(id)}><EditorActivityContext.Provider value={paneActive}><LiveWidgetPageContext.Provider value={page.id}><div ref={setBlockActionsHost} className="notebook-block-actions-host"/><BlockNoteView
           editor={editor}
           portalElements={formattingHost ? { default: formattingHost } : undefined}
           editable={!navigationBusy && !working}

@@ -11,6 +11,8 @@ type Controller = ReturnType<typeof useDocumentTabs>;
 export function DocumentTabs({ controller, keyboardActive = true, paneId, onMove, onReceive }: { controller: Controller; keyboardActive?: boolean; paneId?: string; onMove?(id: string): void; onReceive?(id: string): void }) {
   const { tabs, activePageId, titles } = controller;
   const [sheet, setSheet] = useState(false);
+  const dropArea = useRef<HTMLDivElement>(null);
+  const [insertion, setInsertion] = useState<number | null>(null);
   const strip = useRef<HTMLDivElement>(null);
   const active = tabs.find(t => t.pageId === activePageId);
   useEffect(() => {
@@ -19,6 +21,29 @@ export function DocumentTabs({ controller, keyboardActive = true, paneId, onMove
     window.addEventListener("notebook:close-tabs-overlay", close);
     return () => { window.removeEventListener("notebook:close-tabs-overlay", close);window.dispatchEvent(new CustomEvent("notebook:tabs-overlay", { detail: false })); };
   }, [sheet]);
+  const insertionAt = (x: number) => {
+    const nodes = Array.from(strip.current?.querySelectorAll<HTMLElement>(".document-tab") ?? []);
+    const index = nodes.findIndex(node => { const box = node.getBoundingClientRect();return box.width > 0 && x < box.left + box.width / 2; });
+    return index < 0 ? nodes.length : index;
+  };
+  useEffect(() => {
+    const area = dropArea.current;
+    if (!area) return;
+    const hover = (event: Event) => {
+      const x = (event as CustomEvent<number | null>).detail;
+      setInsertion(x === null ? null : insertionAt(x));
+    };
+    const drop = (event: Event) => {
+      const { id, x } = (event as CustomEvent<{ id: string; x: number }>).detail;
+      void controller.open(id, "new", "push", insertionAt(x));
+    };
+    area.addEventListener("notebook:page-tab-hover", hover);
+    area.addEventListener("notebook:page-tab-drop", drop);
+    return () => {
+      area.removeEventListener("notebook:page-tab-hover", hover);
+      area.removeEventListener("notebook:page-tab-drop", drop);
+    };
+  }, [controller]);
   const label = (id: string) => typeof titles[id] === "string" && titles[id] ? titles[id] : "Документ";
   useEffect(() => {
     strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -54,7 +79,6 @@ export function DocumentTabs({ controller, keyboardActive = true, paneId, onMove
   const menu = (tab: DocumentTab, index: number) => <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild><button type="button" className="document-tab-menu" aria-label={`Действия вкладки: ${label(tab.pageId)}`}><Ellipsis size={14}/></button></DropdownMenu.Trigger>
     <DropdownMenu.Portal><DropdownMenu.Content align="start" sideOffset={4} className="document-tab-context z-[80] rounded-md border bg-popover p-1 text-popover-foreground">
-      {tab.mode === "preview" && <DropdownMenu.Item onSelect={() => controller.promote(tab.pageId)}>Оставить открытой</DropdownMenu.Item>}
       <DropdownMenu.Item onSelect={() => controller.pin(tab.pageId)}>{tab.pinned ? "Открепить вкладку" : "Закрепить вкладку"}</DropdownMenu.Item>
       <DropdownMenu.Item disabled={index === 0 || tabs[index-1]?.pinned !== tab.pinned} onSelect={() => controller.reorder(tab.pageId, tabs[index-1]!.pageId)}>Переместить влево</DropdownMenu.Item>
       <DropdownMenu.Item disabled={index === tabs.length-1 || tabs[index+1]?.pinned !== tab.pinned} onSelect={() => controller.reorder(tab.pageId, tabs[index+1]!.pageId)}>Переместить вправо</DropdownMenu.Item>
@@ -65,29 +89,49 @@ export function DocumentTabs({ controller, keyboardActive = true, paneId, onMove
       <DropdownMenu.Item onSelect={() => void controller.close(tabs.slice(index+1).map(t => t.pageId))}>Закрыть справа</DropdownMenu.Item>
     </DropdownMenu.Content></DropdownMenu.Portal>
   </DropdownMenu.Root>;
-  if (!tabs.length) return null;
-  return <div className="document-tabs notebook-no-print" aria-busy={controller.busy}>
+  return <div ref={dropArea} data-page-tab-drop data-drag-over={insertion !== null} className="document-tabs notebook-no-print" aria-busy={controller.busy}
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes("text/notebook-tab")) return;
+      event.preventDefault();
+      setInsertion(insertionAt(event.clientX));
+    }}
+    onDragLeave={event => {
+      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setInsertion(null);
+    }}
+    onDrop={event => {
+      const id = event.dataTransfer.getData("text/notebook-tab");
+      if (!id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setInsertion(null);
+      const from = tabs.findIndex(tab => tab.pageId === id);
+      if (from < 0) { onReceive?.(id);return; }
+      const index = insertionAt(event.clientX);
+      const target = tabs[index > from ? index - 1 : index];
+      if (target && target.pageId !== id) controller.reorder(id, target.pageId);
+    }}>
     <div ref={strip} role="tablist" aria-label="Открытые документы" className="document-tabs-strip">
-      {tabs.map((tab, index) => <div key={tab.pageId} className="document-tab" data-active={tab.pageId === activePageId} data-preview={tab.mode === "preview"} data-pinned={tab.pinned}
-        draggable onDragStart={event => event.dataTransfer.setData("text/notebook-tab", tab.pageId)} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault();event.stopPropagation();const id = event.dataTransfer.getData("text/notebook-tab");if (tabs.some(item => item.pageId === id)) controller.reorder(id, tab.pageId);else onReceive?.(id); }}>
-        <span id={`document-tab-state-${tab.pageId}`} className="sr-only">{tab.pinned ? "Закреплена" : tab.mode === "preview" ? "Временная вкладка" : "Постоянная вкладка"}</span>
+      {tabs.map((tab, index) => <div key={tab.pageId} className="document-tab" data-active={tab.pageId === activePageId} data-insert-before={insertion === index} data-pinned={tab.pinned}
+        draggable onDragStart={event => { event.dataTransfer.effectAllowed = "move";event.dataTransfer.setData("text/notebook-tab", tab.pageId); }} onDragEnd={() => setInsertion(null)}>
+        <span id={`document-tab-state-${tab.pageId}`} className="sr-only">{tab.pinned ? "Закреплена" : "Вкладка"}</span>
         <button id={`document-tab-${tab.pageId}`} type="button" role="tab" aria-controls={paneId ? `notebook-document-panel-${paneId}` : "notebook-document-panel"} aria-selected={tab.pageId === activePageId} aria-describedby={`document-tab-state-${tab.pageId}`} tabIndex={tab.pageId === activePageId ? 0 : -1} className="document-tab-activate" title={label(tab.pageId)}
-          onKeyDown={event => rove(event,index)} onClick={() => activate(tab.pageId)} onDoubleClick={() => controller.promote(tab.pageId)}>{tab.pinned && <Pin size={12} aria-hidden="true"/>}<span>{label(tab.pageId)}</span></button>
+          onKeyDown={event => rove(event,index)} onClick={() => activate(tab.pageId)}>{tab.pinned && <Pin size={12} aria-hidden="true"/>}<span>{label(tab.pageId)}</span></button>
         {menu(tab,index)}
         {!tab.pinned && <button type="button" className="document-tab-close" aria-label={`Закрыть вкладку: ${label(tab.pageId)}`} onClick={() => void controller.close([tab.pageId])}><X size={13}/></button>}
       </div>)}
+      <span className="document-tabs-space" data-insert-before={insertion === tabs.length} aria-hidden="true"/>
     </div>
-    <Dialog.Root open={sheet} onOpenChange={setSheet}>
+    {tabs.length > 0 && <Dialog.Root open={sheet} onOpenChange={setSheet}>
       <Dialog.Trigger asChild><button type="button" className="document-tabs-switcher" aria-label={`Открытые документы (${tabs.length}): ${activePageId ? label(activePageId) : "выберите документ"}`}><span>{activePageId ? label(activePageId) : "Открытые документы"}</span><span className="document-tabs-count">{tabs.length}</span><ChevronDown size={15}/></button></Dialog.Trigger>
       <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[60] bg-black/35"/><Dialog.Content aria-describedby={undefined} className="document-tabs-sheet fixed inset-x-0 bottom-0 z-[70] overflow-y-auto rounded-t-lg border-t bg-popover p-3 text-popover-foreground">
         <div className="mb-2 flex items-center"><Dialog.Title className="flex-1 text-sm font-semibold">Открытые документы</Dialog.Title><Dialog.Close className="document-tabs-sheet-action" aria-label="Закрыть список документов"><X size={18}/></Dialog.Close></div>
         {tabs.map((tab,index) => <div className="document-tabs-sheet-row" data-active={tab.pageId === activePageId} key={tab.pageId}>
-          <button type="button" aria-current={tab.pageId === activePageId ? "page" : undefined} className="document-tabs-sheet-label" onClick={() => activate(tab.pageId)}>{tab.pinned && <Pin size={14}/>}<span>{label(tab.pageId)}{tab.mode === "preview" && <small> · Просмотр</small>}</span></button>
+          <button type="button" aria-current={tab.pageId === activePageId ? "page" : undefined} className="document-tabs-sheet-label" onClick={() => activate(tab.pageId)}>{tab.pinned && <Pin size={14}/>}<span>{label(tab.pageId)}</span></button>
           {menu(tab,index)}
           <button type="button" className="document-tabs-sheet-action" aria-label={`${tab.pinned ? "Открепить" : "Закрепить"} вкладку: ${label(tab.pageId)}`} onClick={() => controller.pin(tab.pageId)}><Pin size={16}/></button>
           {!tab.pinned && <button type="button" className="document-tabs-sheet-action" aria-label={`Закрыть вкладку: ${label(tab.pageId)}`} onClick={() => void controller.close([tab.pageId])}><X size={17}/></button>}
         </div>)}
       </Dialog.Content></Dialog.Portal>
-    </Dialog.Root>
+    </Dialog.Root>}
   </div>;
 }

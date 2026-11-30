@@ -25,7 +25,7 @@ import { SortableItem, SortableList } from "./sortable";
 import { NativeRowDragHandle, RowSelect } from "./row-actions";
 import type { PageSummary, Section } from "./types";
 import type { PageListView } from "@/lib/content-appearance";
-import type { DocumentTab } from "@/lib/document-tabs";
+import type { TabOpenIntent } from "@/lib/document-tabs";
 
 type Props = {
   section: Section | null;
@@ -41,7 +41,7 @@ type Props = {
   onBack(): void;
   onAdd(): void;
   onAddFromTemplate(): void;
-  onSelect(page: PageSummary, mode?: DocumentTab["mode"]): void;
+  onSelect(page: PageSummary, intent?: TabOpenIntent): void;
   onMenu(page: PageSummary): void;
   onFavorite(page: PageSummary): void;
   onReorder(ids: string[]): void;
@@ -137,6 +137,7 @@ export function PageList(props: Props) {
         {!props.loading && (
           <SortableList
             rowDrag
+            pageTabDrop
             ids={ordered.map((page) => page.id)}
             onReorder={props.onReorder}
           >
@@ -193,8 +194,16 @@ export function PageList(props: Props) {
                             : "py-1.5",
                       )}
                       onKeyDown={event => { if (event.key !== "Enter" || isDragging) listeners?.onKeyDown?.(event); }}
-                      onClick={(event) => { if (event.detail > 1) return;props.onSelect(page, event.ctrlKey || event.metaKey ? "permanent" : "preview"); }}
-                      onDoubleClick={() => props.onSelect(page, "permanent")}
+                      onMouseDown={event => {
+                        if (event.button === 1) event.preventDefault();
+                        else listeners?.onMouseDown?.(event);
+                      }}
+                      onClick={() => props.onSelect(page)}
+                      onAuxClick={event => {
+                        if (event.button !== 1) return;
+                        event.preventDefault();
+                        props.onSelect(page, "new");
+                      }}
                     >
                       {page.coverUploadId && viewMode !== "compact" ? (
                         <Image className="notebook-document-thumbnail" src={`/api/uploads/${page.coverUploadId}`} alt="" width={52} height={52} unoptimized />

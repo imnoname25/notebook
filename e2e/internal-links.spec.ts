@@ -27,7 +27,7 @@ for (const theme of ["studio-graphite", "studio-atelier"]) {
     await page.goto(`/pages/${copy.id}`);await expect(left.locator(".bn-editor")).toBeVisible();await expect(left.locator(".notebook-page-link")).toHaveCount(0);
     await left.locator(".bn-editor").focus();await page.keyboard.press("Control+Home");await page.keyboard.press("Control+v");await expect(left.locator(".notebook-page-link")).toHaveCount(2);
     await expect.poll(async () => JSON.stringify(await page.request.get(`/api/pages/${copy.id}`).then(r => r.json()))).toContain('"alias":true');await expect(left.getByText("Сохранено", { exact: true })).toBeVisible();await page.goto(`/pages/${a.id}`);
-    await page.reload();await expect(left.locator(".notebook-page-link")).toHaveCount(2);await left.getByRole("button", { name: "Split View", exact: true }).click();
+    await page.reload();await expect(left.locator(".notebook-page-link")).toHaveCount(2);await left.getByRole("button", { name: "Второе рабочее пространство", exact: true }).click();
     await left.locator(".notebook-page-link").first().click({ button: "right" });await page.getByRole("menuitem", { name: "Открыть в соседней панели", exact: true }).click();await expect(right.getByLabel("Название страницы", { exact: true })).toHaveValue(b.title);
     const backlinks = right.locator(".notebook-knowledge");await expect(backlinks).toContainText("На эту страницу ссылаются");await backlinks.locator("summary").click();await expect(backlinks.getByRole("button").filter({ hasText: a.title }).first()).toBeVisible();
     await page.screenshot({ path: info.outputPath(`${theme}-backlinks.png`), animations: "disabled" });

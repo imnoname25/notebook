@@ -62,7 +62,7 @@ for (const theme of ["studio-graphite", "studio-atelier"]) {
     await sidebar.dblclick();
     await expect(sidebar).toHaveAttribute("aria-valuenow", "230");
     await page.screenshot({ path: info.outputPath(`${theme}-resizable.png`) });
-    await page.locator(`[data-page-title="${second!.title}"] button[title]`).click({ modifiers: ["Control"] });
+    await page.locator(`[data-page-title="${second!.title}"] button[title]`).click({ button: "middle" });
     await expect(title).toHaveValue(second!.title);
     await page.locator(".bn-inline-content").first().click();
     await page.keyboard.type("Saved while closing");

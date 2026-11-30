@@ -186,4 +186,8 @@ test("overview, recent, outline, quick switcher and undo form one workflow", asy
   await page.locator(".notebook-sidebar").getByRole("button", { name: `Daily ${suffix}`, exact: true }).click();
   await expect(page.getByRole("heading", { name: `Daily ${suffix}` })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Недавние", exact: true })).toBeVisible();
+  const openTab = page.getByRole("tab", { name: `Outline ${suffix}`, exact: true });
+  await expect(page.getByRole("tab")).toHaveCount(1);
+  await openTab.click();
+  await expect(page.getByPlaceholder("Название страницы")).toHaveValue(`Outline ${suffix}`);
 });

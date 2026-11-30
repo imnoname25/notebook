@@ -9,7 +9,8 @@
 .workspace-tabs-heading .document-tabs { flex: 1; min-width: 0; border-bottom: 0; }
 .workspace-split-actions { display: flex; flex: none; align-items: center; }
 .workspace-split-actions button { display: flex; width: 32px; height: 36px; align-items: center; justify-content: center; border-radius: 3px; color: var(--muted-foreground); }
-.workspace-split-actions button:hover { background: var(--accent); color: var(--foreground); }
+.workspace-split-actions button:is(:hover, :active, [aria-pressed="true"]) { background: var(--accent); color: var(--foreground); }
+.workspace-split-actions button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .workspace-split-actions button:disabled { opacity: 0.4; }
 .workspace-editor-slot[data-active="true"] .workspace-tabs-heading { box-shadow: inset 0 2px 0 var(--primary); }
 .workspace-document-divider { grid-column: 2; grid-row: 1; position: relative; cursor: col-resize; touch-action: none; outline: none; }
@@ -20,4 +21,11 @@
 .workspace-editors[data-two="true"] .notebook-breadcrumbs { padding-inline: 12px; }
 .workspace-editors[data-two="true"] .notebook-editor-header, .workspace-editors[data-two="true"] .notebook-editor-tags, .workspace-editors[data-two="true"] .notebook-editor .bn-editor { padding-inline: 24px; }
 @media (pointer: coarse) { .workspace-split-actions button { width: 44px; height: 44px; } }
-@media print { .workspace-editors { display: block !important; height: auto; } .workspace-editor-slot[data-active="false"], .workspace-document-divider, .workspace-tabs-heading { display: none !important; } }
+@media print {
+  .workspace-editors:not([data-suspended="true"]) { display: block !important; height: auto; }
+  .workspace-editor-slot { height: auto; overflow: visible; }
+  .workspace-editors:has([data-print-selected]) .workspace-editor-slot:not([data-print-selected]),
+  .workspace-editors:not(:has([data-print-selected])) .workspace-editor-slot[data-active="false"],
+  .workspace-document-divider, .workspace-tabs-heading { display: none !important; }
+  .workspace-editor-slot[data-print-selected] { display: block !important; }
+}

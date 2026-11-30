@@ -12,13 +12,13 @@ describe("split workspace metadata", () => {
     await Promise.resolve();expect(settled).toBe(false);complete();await idle;expect(await pending).toBe(false);
   });
   it("merges panes without duplicate documents and preserves the retained active tab", () => {
-    const left = openDocumentTab(EMPTY_TABS, "a", "permanent", 1);
-    const right = openDocumentTab(openDocumentTab(EMPTY_TABS, "a", "permanent", 2), "b", "preview", 3);
+    const left = openDocumentTab(EMPTY_TABS, "a", "new", 1);
+    const right = openDocumentTab(openDocumentTab(EMPTY_TABS, "a", "new", 2), "b", "new", 3);
     const merged = mergePaneTabs(left, right);
-    expect(merged.tabs.map(tab => tab.pageId)).toEqual(["a", "b"]);expect(merged.activePageId).toBe("a");expect(merged.tabs[1]!.mode).toBe("permanent");
+    expect(merged.tabs.map(tab => tab.pageId)).toEqual(["a", "b"]);expect(merged.activePageId).toBe("a");
   });
   it("retains pinned grouping and an active fallback when the selected pane is empty", () => {
-    const source = pinDocumentTab(openDocumentTab(EMPTY_TABS, "b", "permanent", 1), "b");
+    const source = pinDocumentTab(openDocumentTab(EMPTY_TABS, "b", "new", 1), "b");
     const merged = mergePaneTabs(EMPTY_TABS, source);
     expect(merged.activePageId).toBe("b");expect(merged.tabs[0]!.pinned).toBe(true);
   });

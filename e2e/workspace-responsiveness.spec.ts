@@ -76,7 +76,7 @@ for (const theme of ["studio-graphite", "studio-atelier"]) test(`${theme}: measu
   const responsiveness = await page.waitForFunction(id => location.pathname.endsWith(id) && !document.querySelector('.workspace-editor-slot[data-active=true] .bn-editor[contenteditable="false"]'), latest.id, { timeout: 1500 }).then(() => true, () => false);
   const delayedMs = performance.now() - rapidStart;
   release();await expect(page).toHaveURL(new RegExp(`/pages/${latest.id}`));await page.unroute(`**/api/pages/${old.id}`);
-  const splitStart = requests.length;await page.getByRole("button", { name: "Split View", exact: true }).click();await select(4, 1).click();await expect(page.locator(".workspace-editors")).toHaveAttribute("data-two", "true");
+  const splitStart = requests.length;await page.getByRole("button", { name: "Второе рабочее пространство", exact: true }).click();await select(4, 1).click();await expect(page.locator(".workspace-editors")).toHaveAttribute("data-two", "true");
   const splitReady = await snapshot(page), switchStart = requests.length;
   for (let k = 0; k < 30; k++) { await select(4, k % 2).click();await expect(page).toHaveURL(new RegExp(`/pages/${sections[4].pages[k % 2].id}`)); }
   const end = await snapshot(page);

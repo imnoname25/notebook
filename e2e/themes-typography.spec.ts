@@ -100,7 +100,7 @@ for (const theme of STUDIO_THEMES) test(`${theme}: real workspace palettes, font
   await page.screenshot({ path: info.outputPath(`${theme}-search.png`), animations: "disabled" });
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.getByRole("button", { name: "Split View", exact: true }).click();
+  await page.getByRole("button", { name: "Второе рабочее пространство", exact: true }).click();
   await page.locator(`[data-page-title="${second.title}"] [data-page-select]`).click();
   await expect(page.locator(".workspace-editors")).toHaveAttribute("data-two", "true");
   await noOverflow(page);

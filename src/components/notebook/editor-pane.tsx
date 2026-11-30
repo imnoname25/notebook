@@ -3,7 +3,7 @@
 import type { DocumentSearchRequest } from "@/lib/document-search";
 import dynamic from "next/dynamic";
 import type { ReactNode } from "react";
-import { ArrowLeft, FileText, ListTree, Loader2, Maximize2, Minimize2, Plus } from "lucide-react";
+import { ArrowLeft, FileText, ListTree, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n/messages";
 import { resolveAppearanceAccent } from "@/lib/content-appearance";
@@ -49,9 +49,8 @@ export function EditorPane({
   onOutlineToggle,
   onOutlineSelect,
   onCreatePage,
-  focusMode,
-  onFocusToggle,
   documentTabs,
+  emptyContent,
   searchMatch,
   onSearchMatchClose,
   paneId,
@@ -70,16 +69,15 @@ export function EditorPane({
   onNotebookClick(): void;
   onSectionClick(): void;
   onAdjacentNavigate?(pageId: string): Promise<void>;
-  onInternalNavigate(pageId: string, permanent?: boolean, blockId?: string): Promise<void>;
+  onInternalNavigate(pageId: string, blockId?: string): Promise<void>;
   outline: PageOutlineItem[];
   outlineVisible: boolean;
   onOutlineChange(items: PageOutlineItem[]): void;
   onOutlineToggle(): void;
   onOutlineSelect(id: string): void;
   onCreatePage(): void;
-  focusMode: boolean;
-  onFocusToggle(): void;
   documentTabs?: ReactNode;
+  emptyContent?: ReactNode;
   searchMatch?: DocumentSearchRequest | null;
   onSearchMatchClose(): void;
   paneId?: string;
@@ -99,7 +97,7 @@ export function EditorPane({
       {page && (
         <nav
           aria-label="Хлебные крошки"
-        className="notebook-breadcrumbs flex min-w-0 items-center gap-1.5 overflow-hidden border-b border-border/45 bg-card/80 px-4 py-2 text-[13.5px] text-muted-foreground/90 backdrop-blur md:px-12 md:text-[13px]"
+        className="notebook-breadcrumbs notebook-no-print flex min-w-0 items-center gap-1.5 overflow-hidden border-b border-border/45 bg-card/80 px-4 py-2 text-[13.5px] text-muted-foreground/90 backdrop-blur md:px-12 md:text-[13px]"
         >
           <button type="button" className="notebook-breadcrumb-back flex size-11 shrink-0 items-center justify-center rounded hover:bg-accent md:hidden" aria-label="Страницы" onClick={onBack}><ArrowLeft size={18}/></button>
           <button
@@ -132,7 +130,6 @@ export function EditorPane({
           </span>
           <div className="notebook-document-actions ml-auto flex shrink-0 items-center">
             {outline.length > 0 && <button type="button" onClick={onOutlineToggle} className="flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent" aria-label={t("outline.title")} aria-pressed={outlineVisible}><ListTree size={17}/></button>}
-            <button type="button" onClick={onFocusToggle} className="flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent" aria-label={focusMode ? "Выйти из режима фокуса" : "Режим фокуса"} aria-pressed={focusMode} title="Режим фокуса (Ctrl/Cmd + Shift + F)">{focusMode ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>
           </div>
         </nav>
       )}
@@ -164,6 +161,8 @@ export function EditorPane({
           />}
           {outlineVisible && outline.length > 0 && <aside className="notebook-document-context notebook-no-print hidden w-56 shrink-0 overflow-y-auto border-l border-border/50 p-3 lg:block"><p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("outline.title")}</p><OutlineList items={outline} onSelect={onOutlineSelect}/></aside>}
         </div>
+      ) : emptyContent ? (
+        <div className="min-h-0 flex-1">{emptyContent}</div>
       ) : (
         <div id={paneId ? `notebook-document-panel-${paneId}` : "notebook-document-panel"} role={documentTabs ? "tabpanel" : undefined} aria-label="Выберите доступный документ" className="flex flex-1 items-center justify-center p-8 text-center">
           <div className="max-w-xs">

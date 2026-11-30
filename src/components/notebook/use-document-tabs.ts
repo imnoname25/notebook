@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { DocumentTransitionQueue } from "@/lib/editor-save-queue";
-import { closeDocumentTabs, EMPTY_TABS, mergeRestoredTabs, openDocumentTab, parseTabSession, pinDocumentTab, promoteDocumentTab, reorderDocumentTab, serializeTabSession, tabSessionKey, type DocumentTab, type TabState } from "@/lib/document-tabs";
+import { addsDocumentTab, closeDocumentTabs, EMPTY_TABS, mergeRestoredTabs, openDocumentTab, parseTabSession, pinDocumentTab, reorderDocumentTab, serializeTabSession, tabSessionKey, type TabOpenIntent, type TabState } from "@/lib/document-tabs";
 import { getPageHref } from "@/lib/workspace-navigation";
 
 export type DocumentHistory = "push" | "replace" | "none";
@@ -46,11 +46,11 @@ export function useDocumentTabs(options: Options) {
       return false;
     }
   }, []);
-  const open = useCallback((id: string, mode: DocumentTab["mode"] = "preview", history: DocumentHistory = "push") => { intent.current++;return run(async (current, signal) => {
-    if (ref.current.tabs.length >= 100 && !ref.current.tabs.some(t => t.pageId === id) && !(mode === "preview" && ref.current.tabs.some(t => t.mode === "preview"))) { callbacks.current.notice("Открыто 100 вкладок. Закройте ненужные документы перед открытием новых.");return false; }
+  const open = useCallback((id: string, opening: TabOpenIntent = "current", history: DocumentHistory = "push", insertion?: number) => { intent.current++;return run(async (current, signal) => {
+    if (ref.current.tabs.length >= 100 && addsDocumentTab(ref.current, id, opening)) { callbacks.current.notice("Открыто 100 вкладок. Закройте ненужные документы перед открытием новых.");return false; }
     const meta = await callbacks.current.load(id, history, current, signal);
     if (!meta || !current()) return false;
-    title(meta.id, meta.title);commit(openDocumentTab(ref.current, id, mode));return true;
+    title(meta.id, meta.title);commit(openDocumentTab(ref.current, id, opening, Date.now(), insertion));return true;
   }); }, [commit, run, title]);
   const leave = useCallback((operation: () => void) => { intent.current++;return run(async current => {
     await callbacks.current.flush();if (!current()) return false;operation();return true;
@@ -67,7 +67,6 @@ export function useDocumentTabs(options: Options) {
     }
     commit(next);return true;
   }); }, [commit, run, title]);
-  const promote = useCallback((id: string) => commit(promoteDocumentTab(ref.current, id)), [commit]);
   const pin = useCallback((id: string) => commit(pinDocumentTab(ref.current, id)), [commit]);
   const reorder = useCallback((id: string, target: string) => commit(reorderDocumentTab(ref.current, id, target)), [commit]);
   const restore = useCallback(async (explicit: string | null, activate = true) => {
@@ -100,16 +99,14 @@ export function useDocumentTabs(options: Options) {
     if (missing) callbacks.current.notice(`${missing} недоступных вкладок исключено из сессии`);
     if (offline) callbacks.current.notice("Часть вкладок пока не проверена: повторите открытие после восстановления соединения");
     const id = explicit ?? saved.activePageId;
-    if (id && activate) await open(id, saved.tabs.some(t => t.pageId === id) ? "permanent" : "preview", "replace");
+    if (id && activate) await open(id, "current", "replace");
   }, [commit, open, title]);
   useEffect(() => {
     alive.current = true;
-    const dirty = (event: Event) => { const id = (event as CustomEvent<unknown>).detail;if (typeof id === "string") promote(id); };
-    window.addEventListener("notebook:document-dirty", dirty);
     const queue = transitions.current;
-    return () => { alive.current = false;queue.cancel();window.removeEventListener("notebook:document-dirty", dirty); };
-  }, [promote]);
-  return { ...state, titles, busy, open, close, leave, promote, pin, reorder, restore, title, replaceSession: commit, snapshot: () => ref.current,
+    return () => { alive.current = false;queue.cancel(); };
+  }, []);
+  return { ...state, titles, busy, open, close, leave, pin, reorder, restore, title, replaceSession: commit, snapshot: () => ref.current,
     settle: async () => { transitions.current.cancel();await transitions.current.idle(); },
   };
 }

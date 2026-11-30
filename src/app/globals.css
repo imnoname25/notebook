@@ -1459,13 +1459,19 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+.notebook-print-document { display: none; }
+
 @media print {
+  body:has(> .notebook-print-document) > :not(.notebook-print-document) {
+    display: none !important;
+  }
+  body > .notebook-print-document { display: block !important; }
   @page {
     margin: 18mm;
   }
   :root,
   :is(.dark, .atmospheric) {
-  color-scheme: dark;
+  color-scheme: light;
     --background: #fff;
     --foreground: #18181b;
     --card: #fff;
@@ -1481,7 +1487,29 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
     background: #fff !important;
     color: #18181b !important;
   }
-  .notebook-app-shell { background-image: none !important; }
+  html[data-print-margins="compact"] { page: notebook-compact; }
+  @page notebook-compact { margin: 10mm; }
+  .notebook-app-shell[data-workspace-screen="workspace"],
+  .notebook-app-shell[data-workspace-screen="workspace"] > .notebook-workspace-grid,
+  .notebook-app-shell[data-workspace-screen="workspace"] .notebook-workspace-grid > [data-mobile-screen="editor"],
+  .notebook-editor-pane > .notebook-document-layout,
+  .notebook-page-surface {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  .notebook-app-shell[data-workspace-screen="workspace"] > :not(.notebook-workspace-grid),
+  .notebook-app-shell[data-workspace-screen="workspace"] .notebook-workspace-grid > :not([data-mobile-screen="editor"]),
+  .notebook-editor-tags,
+  .notebook-page-surface::before,
+  .notebook-page-surface::after,
+  .notebook-knowledge,
+  .recovery-local-warning,
+  .notebook-editor .bn-side-menu,
+  .notebook-editor .bn-table-handle {
+    display: none !important;
+  }
   .notebook-no-print,
   .bn-toolbar,
   .notebook-code-copy,
@@ -1502,6 +1530,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
     background: #fff !important;
     color: #18181b !important;
   }
+  .notebook-editor-header { padding: 0 !important; margin: 0 !important; }
   .notebook-print-title {
     display: block !important;
     margin: 0;
@@ -1514,8 +1543,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
     color: #52525b;
     font-size: 9pt;
   }
-  html[data-print-date="false"] .notebook-print-date,
-  html[data-print-breadcrumbs="false"] .notebook-breadcrumbs {
+  html:not([data-print-date="true"]) .notebook-print-date {
     display: none !important;
   }
   .notebook-breadcrumbs {
@@ -1530,7 +1558,26 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
   }
   .notebook-editor .bn-editor {
     padding: 0 !important;
+    print-color-adjust: exact;
   }
+  .notebook-editor :is(.tableWrapper, .tableWrapper-inner) {
+    width: 100% !important;
+    overflow: visible !important;
+    background: none !important;
+  }
+  .notebook-editor table {
+    width: 100% !important;
+    table-layout: fixed;
+  }
+  .notebook-editor table col { width: auto !important; }
+  .notebook-editor table :is(th, td) {
+    min-width: 0 !important;
+    color: inherit;
+    overflow-wrap: anywhere;
+  }
+  .notebook-editor :is(.column-resize-handle, .bn-resize-handle),
+  .notebook-editor .selectedCell::after { display: none !important; }
+  .notebook-editor img { max-width: 100%; height: auto; }
   .bn-block-outer:has(.notebook-toggle[data-open="false"]) > .bn-block-group {
     display: block !important;
   }

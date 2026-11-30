@@ -108,7 +108,7 @@ for (const theme of ["studio-graphite", "studio-atelier"] as const) test(`${them
 
 
   const unchanged = z.object({ page: noteSchema }).parse(await page.request.get(`/api/pages/${second.id}`).then(r => r.json())).page;
-  await page.getByRole("button", { name: "Split View", exact: true }).click();
+  await page.getByRole("button", { name: "Второе рабочее пространство", exact: true }).click();
   await page.locator(`[data-page-title="${second.title}"] [data-page-select]`).click();
   await expect(page.getByRole("toolbar", { name: "Форматирование документа", exact: true })).toHaveCount(2);
   const right = page.locator('.workspace-editor-slot[data-pane="right"]');
@@ -133,7 +133,7 @@ for (const theme of STUDIO_THEMES) test(`${theme}: toolbar layout, preference re
   await settings.getByRole("button", { name: "Закрыть", exact: true }).click();
   await page.reload();await expect(page.locator(".editor-formatting-toolbar")).toHaveAttribute("data-toolbar-mode", "compact");
   await page.screenshot({ path: info.outputPath(`${theme}-toolbar-compact.png`), animations: "disabled" });
-  await page.setViewportSize({ width: 1920, height: 1080 });await page.getByRole("button", { name: "Split View", exact: true }).click();
+  await page.setViewportSize({ width: 1920, height: 1080 });await page.getByRole("button", { name: "Второе рабочее пространство", exact: true }).click();
   await page.locator(`[data-page-title="${second.title}"] [data-page-select]`).click();
   await expect(page.locator(".editor-formatting-toolbar")).toHaveCount(2);
   await page.screenshot({ path: info.outputPath(`${theme}-toolbar-split.png`), animations: "disabled" });

@@ -6,7 +6,7 @@ import { api } from "@/lib/client-api";
 import { linkTargetsSchema, type LinkTarget } from "@/lib/page-links";
 import { getPageHref } from "@/lib/workspace-navigation";
 
-type LinkContext = { targets: Map<string, LinkTarget>; loaded: boolean; adjacent: boolean; navigate(id: string, adjacent?: boolean, permanent?: boolean): Promise<void> };
+type LinkContext = { targets: Map<string, LinkTarget>; loaded: boolean; adjacent: boolean; navigate(id: string, adjacent?: boolean): Promise<void> };
 const Context = createContext<LinkContext>({ targets: new Map(), loaded: false, adjacent: false, navigate: async () => {} });
 export const PAGE_METADATA_EVENT = "notebook:page-metadata-changed";
 export function PageLinksProvider({ ids, navigate, adjacent, children }: { ids: string[]; navigate: LinkContext["navigate"]; adjacent: boolean; children: ReactNode }) {
@@ -32,9 +32,9 @@ export const pageLinkInline = createReactInlineContentSpec({ type: "pageLink", p
   render: function PageLink({ inlineContent, updateInlineContent, editor }) {
     const context = useContext(Context);const { pageId, text, alias } = inlineContent.props;const target = context.targets.get(pageId);
     const unavailable = pageId.startsWith("missing-") || context.loaded && !target;const [error, setError] = useState("");const [menu, setMenu] = useState(false);
-    const open = (adjacent = false, permanent = false) => { if (unavailable) { setError("Страница недоступна: удалена или нет доступа");return; }void context.navigate(pageId, adjacent, permanent).catch(() => setError("Не удалось открыть страницу. Проверьте соединение.")); };
+    const open = (adjacent = false) => { if (unavailable) { setError("Страница недоступна: удалена или нет доступа");return; }void context.navigate(pageId, adjacent).catch(() => setError("Не удалось открыть страницу. Проверьте соединение.")); };
     return <Menu.Root open={menu} onOpenChange={setMenu}><Menu.Trigger asChild><a href={getPageHref(pageId)} className="notebook-page-link" data-unavailable={unavailable} data-target-page={pageId} contentEditable={false} title={target ? `${target.notebookTitle} / ${target.sectionTitle}` : "Страница недоступна"} onPointerDown={event => event.preventDefault()}
-      onClick={event => { event.preventDefault();event.stopPropagation();open(false, event.ctrlKey || event.metaKey); }} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault();event.stopPropagation();open(false, event.ctrlKey || event.metaKey); } }}
+      onClick={event => { event.preventDefault();event.stopPropagation();open(); }} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault();event.stopPropagation();open(); } }}
       onContextMenu={event => { event.preventDefault();setMenu(true); }}>
       {unavailable ? (text || "Страница недоступна") : alias ? text : (target?.title ?? text) || "Страница"}
     </a></Menu.Trigger><Menu.Portal><Menu.Content className="document-tab-context z-[90] rounded-md border bg-popover p-1 text-popover-foreground" sideOffset={4}>

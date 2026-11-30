@@ -36,7 +36,7 @@ for (const theme of ["studio-graphite", "studio-atelier"]) {
     };
     const content = async (id: string) => JSON.stringify(await page.request.get(`/api/pages/${id}`).then(r => r.json()));
     const type = async (pane: typeof left, text: string) => { await pane.locator(".bn-inline-content").first().click();await page.keyboard.press("End");await page.keyboard.type(text); };
-    await expect(title(left)).toHaveValue(a!.title);await left.getByRole("button", { name: "Split View", exact: true }).click();await search(b!.title);
+    await expect(title(left)).toHaveValue(a!.title);await left.getByRole("button", { name: "Второе рабочее пространство", exact: true }).click();await search(b!.title);
     await expect(title(right)).toHaveValue(b!.title);await expect(page.locator(".bn-editor")).toHaveCount(2);
     await type(left, "Alpha saved marker");await type(right, "Beta saved marker");
     await expect.poll(() => content(a!.id)).toContain("Alpha saved marker");await expect.poll(() => content(b!.id)).toContain("Beta saved marker");expect(await content(a!.id)).not.toContain("Beta saved marker");
@@ -48,11 +48,11 @@ for (const theme of ["studio-graphite", "studio-atelier"]) {
     await page.route(`**/api/pages/${a!.id}`, route => route.request().method() === "PATCH" ? route.fulfill({ status: 503, json: { error: "Synthetic offline A" } }) : route.continue());
     await type(left, " Pending alpha");await expect(left.getByRole("button", { name: "Повторить сохранение", exact: true })).toBeVisible();
     await type(right, " Independent beta");await expect.poll(() => content(b!.id)).toContain("Independent beta");
-    await right.getByRole("button", { name: "Закрыть Split View", exact: true }).click();await expect(page.locator(".bn-editor")).toHaveCount(2);await expect(left.locator(".bn-editor")).toContainText("Pending alpha");
+    await right.getByRole("button", { name: "Закрыть второе рабочее пространство", exact: true }).click();await expect(page.locator(".bn-editor")).toHaveCount(2);await expect(left.locator(".bn-editor")).toContainText("Pending alpha");
     await page.unroute(`**/api/pages/${a!.id}`);await left.getByRole("button", { name: "Повторить сохранение", exact: true }).click();await expect.poll(() => content(a!.id)).toContain("Pending alpha");
     await left.locator('.document-tab[data-active="true"]').dragTo(right);await expect(title(right)).toHaveValue(a!.title);
-    await right.getByRole("button", { name: "Закрыть Split View", exact: true }).click();await expect(page.locator(".bn-editor")).toHaveCount(1);await expect(title(left)).toHaveValue(a!.title);
-    await left.getByRole("button", { name: "Split View", exact: true }).click();await search(c!.match);await expect(title(right)).toHaveValue(c!.title);
+    await right.getByRole("button", { name: "Закрыть второе рабочее пространство", exact: true }).click();await expect(page.locator(".bn-editor")).toHaveCount(1);await expect(title(left)).toHaveValue(a!.title);
+    await left.getByRole("button", { name: "Второе рабочее пространство", exact: true }).click();await search(c!.match);await expect(title(right)).toHaveValue(c!.title);
     await expect(right.locator(".notebook-search-current").first()).toHaveText(c!.match);await expect(left.locator(".notebook-search-match")).toHaveCount(0);
     for (const width of [360, 840, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });await expect(title(right)).toHaveValue(c!.title);await expect(page.locator(".bn-editor")).toHaveCount(2);

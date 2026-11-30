@@ -179,7 +179,7 @@ test("Atelier opens an exact global result and retains both split panes on Back"
     await page.getByRole("region", { name: "Быстрый поиск документов" }).getByRole("option", { name: new RegExp(query) }).first().click();
   };
   await expect(title(left)).toHaveValue(a.page.title);
-  await left.getByRole("button", { name: "Split View", exact: true }).click();
+  await left.getByRole("button", { name: "Второе рабочее пространство", exact: true }).click();
   await search(b.page.title);
   await expect(title(right)).toHaveValue(b.page.title);
   await left.locator(".bn-inline-content").first().click();
