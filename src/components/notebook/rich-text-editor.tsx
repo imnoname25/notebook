@@ -1,5 +1,9 @@
 "use client";
 
+import { pageSurfaceProps } from "./studio-visual";
+import type { AccentColor } from "@/lib/content-appearance";
+import { readVisualAppearance } from "@/lib/visual-appearance";
+
 import {
   useCallback,
   useContext,
@@ -7,7 +11,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
 } from "react";
 import "@blocknote/core/fonts/inter.css";
 import { blockToNode, nodeToBlock } from "@blocknote/core";
@@ -26,16 +29,6 @@ import type { EditorSaveController, PageDocument } from "./types";
 import { extractPageOutline, type PageOutlineItem } from "@/lib/page-outline";
 import { HASHTAG_PATTERN } from "@/lib/hashtags";
 import { parseSmartPasteUrl } from "@/lib/smart-paste";
-import {
-  ACCENT_COLORS,
-  PAGE_BACKGROUND_OVERLAYS,
-  PAGE_BACKGROUND_POSITIONS,
-  PAGE_BACKGROUND_TYPES,
-  PAGE_GRADIENTS,
-  PAGE_PATTERNS,
-  valueFromAllowlist,
-  type AccentColor,
-} from "@/lib/content-appearance";
 import {
   normalizeEditorBlocks,
   insertLiveWidget,
@@ -377,50 +370,12 @@ export function RichTextEditor({
 
   useEditorControls(editor, editorRoot);
 
+  const visual = readVisualAppearance(page.visualAppearance);
   return (
     <div
       data-page-id={page.id}
       className="notebook-page-surface relative flex min-h-0 flex-1 flex-col overflow-hidden"
-      data-background-type={valueFromAllowlist(
-        page.backgroundType,
-        PAGE_BACKGROUND_TYPES,
-        "default",
-      )}
-      data-background-color={
-        valueFromAllowlist(page.backgroundColor, ACCENT_COLORS, "default") ===
-        "default"
-          ? resolvedAccent
-          : valueFromAllowlist(page.backgroundColor, ACCENT_COLORS, "default")
-      }
-      data-background-gradient={valueFromAllowlist(
-        page.backgroundGradient,
-        PAGE_GRADIENTS,
-        "dusk",
-      )}
-      data-background-pattern={valueFromAllowlist(
-        page.backgroundPattern,
-        PAGE_PATTERNS,
-        "plain",
-      )}
-      data-background-position={valueFromAllowlist(
-        page.backgroundPosition,
-        PAGE_BACKGROUND_POSITIONS,
-        "center",
-      )}
-      data-background-overlay={valueFromAllowlist(
-        page.backgroundOverlay,
-        PAGE_BACKGROUND_OVERLAYS,
-        "medium",
-      )}
-      data-page-accent={resolvedAccent}
-      data-appearance-preset={page.appearancePreset ?? "custom"}
-      style={
-        page.backgroundType === "image" && page.backgroundUploadId
-          ? ({
-              "--notebook-page-background-image": `url(/api/uploads/${page.backgroundUploadId})`,
-            } as CSSProperties)
-          : undefined
-      }
+      {...pageSurfaceProps(page, visual, resolvedAccent)}
     >
       <div ref={setFormattingHost} className="editor-formatting-host"/>
       <RecoveryNotice drafts={drafts} page={page} discard={async draft => { if (!await discardDraft(draft)) throw new Error("Черновик изменился в другой вкладке; откройте его заново");setDrafts(items => items.filter(item => item.key !== draft.key)); }} restore={async draft => {
@@ -436,6 +391,7 @@ export function RichTextEditor({
       {status === "error" && compareFailure && <SaveConflictPreview pageId={page.id} draft={() => ({ title: latest.current.title, content: structuredClone(editor.document) })} persist={persistLocal} onClose={() => setCompareFailure(false)}/>}
       <style>{`::highlight(${highlightPrefix}-hashtag){color:var(--page-accent);background-color:color-mix(in srgb,var(--page-accent) 14%,transparent);}`}</style>
       <style>{`::highlight(${highlightPrefix}-variable){color:var(--page-accent);background-color:color-mix(in srgb,var(--page-accent) 14%,transparent);}::highlight(${highlightPrefix}-variable-unknown){color:var(--destructive);text-decoration:underline wavy color-mix(in srgb,var(--destructive) 65%,transparent);}`}</style>
+      {visual.cover && !page.coverUploadId && <div aria-hidden="true" className={`notebook-page-cover mx-5 mt-4 h-[clamp(180px,20vh,240px)] shrink-0 rounded-lg md:mx-8 appearance-gradient-${visual.cover}`} />}
       {page.coverUploadId && (
         <div className="notebook-page-cover relative mx-5 mt-4 h-[clamp(180px,20vh,240px)] shrink-0 overflow-hidden rounded-lg md:mx-8">
           <Image
@@ -506,7 +462,7 @@ export function RichTextEditor({
       <div
         ref={editorRoot}
         data-testid="notebook-editor-canvas"
-        data-content-width={preferences.editorContentWidth}
+        data-content-width={visual.width ?? preferences.editorContentWidth}
         spellCheck={preferences.editorSpellcheck}
         className={cn(
           "notebook-editor min-h-0 w-full flex-1 overflow-y-auto pb-20 pt-5",

@@ -26,6 +26,15 @@ describe.skipIf(!enabled)("user appearance persistence and isolation", () => {
     expect(await db.pageVersion.count({ where: { pageId } })).toBe(versions);
     expect(normalizeAppearance((await db.userSettings.findUniqueOrThrow({ where: { userId: owner } })).appearance).editorSize).toBe(21);
   });
+  it("updates page appearance without changing its document revision or exposing foreign pages", async () => {
+    const { savePage } = await import("./page-service");
+    const previous = await db.page.findUniqueOrThrow({ where: { id: pageId } });
+    const visualAppearance = { icon: "lucide:camera", accent: "#807062", mode: "text", size: 18 } as const;
+    await expect(savePage(other, pageId, { visualAppearance })).rejects.toMatchObject({ status: 404 });
+    const saved = await savePage(owner, pageId, { visualAppearance });
+    expect(saved).toMatchObject({ visualAppearance, content: previous.content, title: previous.title, revision: previous.revision });
+    expect(await db.pageVersion.count({ where: { pageId } })).toBe(0);
+  });
   it("atomically preserves concurrent partial fields and account isolation", async () => {
     await update(owner, { appearance: { theme: "midnight-ink" } });
     const second = await update(other, { appearance: { theme: "nord-studio" } });

@@ -1,3 +1,4 @@
+import { pageVisualAppearanceSchema, visualAppearanceSchema } from "@/lib/visual-appearance";
 import { randomUUID } from "node:crypto";
 import { lstat, open, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
@@ -178,6 +179,7 @@ export async function buildPortableExport(
   const portableNotebooks: PortableNotebook[] = notebooks.map((notebook) => ({
     key: notebookKey.get(notebook.id)!,
     title: notebook.title,
+    visualAppearance: visualAppearanceSchema.parse(notebook.visualAppearance),
     icon: notebook.icon as PortableNotebook["icon"],
     color: notebook.color as PortableNotebook["color"],
     coverType: notebook.coverType as PortableNotebook["coverType"],
@@ -199,6 +201,7 @@ export async function buildPortableExport(
         ? (sectionKey.get(section.parentId) ?? null)
         : null,
       title: section.title,
+      visualAppearance: visualAppearanceSchema.parse(section.visualAppearance),
       icon: isSectionIcon(section.icon) ? section.icon : null,
       color: section.color as PortableNotebook["sections"][number]["color"],
       sortOrder: section.sortOrder,
@@ -214,6 +217,7 @@ export async function buildPortableExport(
       pages: section.pages.map((page) => ({
         key: pageKey.get(page.id)!,
         title: page.title,
+          visualAppearance: pageVisualAppearanceSchema.parse(page.visualAppearance),
         icon: page.icon,
         color:
           page.color as PortableNotebook["sections"][number]["pages"][number]["color"],
@@ -467,6 +471,7 @@ export async function exportPageJson(
     page: {
       key: randomUUID(),
       title: page.title,
+      visualAppearance: pageVisualAppearanceSchema.parse(page.visualAppearance),
       icon: page.icon,
       color:
         page.color as PortableNotebook["sections"][number]["pages"][number]["color"],

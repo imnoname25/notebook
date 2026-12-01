@@ -176,6 +176,7 @@ model Session {
 }
 
 model Notebook {
+  visualAppearance Json @default("{}")
   id              String    @id @default(cuid())
   userId          String
   title           String
@@ -199,6 +200,7 @@ model Notebook {
 }
 
 model Section {
+  visualAppearance Json @default("{}")
   id              String    @id @default(cuid())
   notebookId      String
   parentId        String?
@@ -234,6 +236,7 @@ model RecentPage {
 }
 
 model Page {
+  visualAppearance Json @default("{}")
   id                 String        @id @default(cuid())
   sectionId          String
   icon               String?

@@ -23,7 +23,9 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n/messages";
 import { SortableItem, SortableList } from "./sortable";
 import { NativeRowDragHandle, RowSelect } from "./row-actions";
-import type { PageSummary, Section } from "./types";
+import { readVisualAppearance } from "@/lib/visual-appearance";
+import { pageVisual, StudioIcon, studioRow } from "./studio-visual";
+import type { Notebook, PageSummary, Section } from "./types";
 import type { PageListView } from "@/lib/content-appearance";
 import type { TabOpenIntent } from "@/lib/document-tabs";
 
@@ -37,6 +39,7 @@ type Props = {
   onRetry?(): void;
   density?: "comfortable" | "compact";
   notebookColor?: string;
+  notebook?: Notebook;
   viewMode?: PageListView;
   onBack(): void;
   onAdd(): void;
@@ -141,7 +144,11 @@ export function PageList(props: Props) {
             ids={ordered.map((page) => page.id)}
             onReorder={props.onReorder}
           >
-            {ordered.map((page) => (
+            {ordered.map((page) => {
+              const visual = pageVisual(page, props.notebook);
+              const row = studioRow(visual);
+              const cover = readVisualAppearance(page.visualAppearance).cover;
+              return (
               <SortableItem id={page.id} key={page.id}>
                 {({
                   setNodeRef,
@@ -153,7 +160,8 @@ export function PageList(props: Props) {
                 }) => (
                   <div
                     ref={setNodeRef}
-                    style={style}
+                    {...row}
+                    style={{ ...style, ...row.style }}
                     data-page-title={page.title}
                     data-drop-target={isOver && !isDragging}
                     data-page-icon={page.icon ?? ""}
@@ -205,17 +213,19 @@ export function PageList(props: Props) {
                         props.onSelect(page, "new");
                       }}
                     >
-                      {page.coverUploadId && viewMode !== "compact" ? (
+                      {visual.icon ? <StudioIcon value={visual.icon} size={15} /> : page.coverUploadId && viewMode !== "compact" ? (
                         <Image className="notebook-document-thumbnail" src={`/api/uploads/${page.coverUploadId}`} alt="" width={52} height={52} unoptimized />
-                      ) : page.icon ? (
-                        <span className="w-5 shrink-0 text-center text-base">
+                      ) : cover && viewMode !== "compact" ? (
+                        <span className={`notebook-document-thumbnail appearance-gradient-${cover}`} aria-hidden="true" />
+                      ) : visual.icon !== null && page.icon ? (
+                        <span className="studio-icon w-5 shrink-0 text-center text-base">
                           {page.icon}
                         </span>
                       ) : (
                         <FileText
                           size={15}
                           className={cn(
-                            "shrink-0",
+                            "studio-icon shrink-0",
                             ACCENT_DOT_CLASSES[
                               resolveAppearanceAccent(
                                 page.color,
@@ -226,7 +236,7 @@ export function PageList(props: Props) {
                           )}
                         />
                       )}
-                      <span className="notebook-document-meta min-w-0 flex-1">
+                      <span className="studio-label notebook-document-meta min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
                           <span className="truncate text-[14.5px] font-medium">
                             {page.title || "Без названия"}
@@ -281,7 +291,7 @@ export function PageList(props: Props) {
                   </div>
                 )}
               </SortableItem>
-            ))}
+            ); })}
           </SortableList>
         )}
       </div>

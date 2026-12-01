@@ -15,6 +15,7 @@
 @import "./templates-tables.css";
 @import "./drag-handles.css";
 @import "./appearance.css";
+@import "./personalization-studio.css";
 @import "./studio-identities.css";
 @import "./formatting-toolbar.css";
 @source "../../node_modules/@blocknote/shadcn";

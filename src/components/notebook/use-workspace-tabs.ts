@@ -93,6 +93,7 @@ export function useWorkspaceTabs(options: Options) {
     const merged = mergePaneTabs(raw.current![keep].snapshot(), raw.current![remove].snapshot());
     raw.current!.left.replaceSession(merged);raw.current!.right.replaceSession(EMPTY_TABS);
     for (const [id, title] of Object.entries(raw.current!.right.titles)) raw.current!.left.title(id, title);
+    for (const metadata of Object.values(raw.current!.right.metadata)) raw.current!.left.remember(metadata);
     docs.current = { left: docs.current[keep], right: null };
     persist({ ...layoutRef.current, split: false, active: "left" });
     if (docs.current.left) window.history.replaceState(null, "", getPageHref(docs.current.left.id));
@@ -112,9 +113,13 @@ export function useWorkspaceTabs(options: Options) {
       if (!next.split) { const target = raw.current![next.active];target.replaceSession(mergePaneTabs(target.snapshot(), raw.current![otherPane(next.active)].snapshot()));raw.current![otherPane(next.active)].replaceSession(EMPTY_TABS); }
     }, activate);
   }, [atomic, persist]);
+  const rememberPage = (page: Pick<PageDocument, "id" | "title" | "sectionId" | "icon" | "visualAppearance">) => {
+    raw.current?.left.remember(page);raw.current?.right.remember(page);
+  };
   const updatePage = useCallback((page: PageDocument) => {
     for (const pane of ["left", "right"] as const) if (docs.current[pane]?.id === page.id) docs.current = { ...docs.current, [pane]: page };
     setDocuments(docs.current);raw.current?.left.title(page.id, page.title);raw.current?.right.title(page.id, page.title);
+    raw.current?.left.remember(page);raw.current?.right.remember(page);
   }, []);
   const syncActive = useCallback((page: PageDocument | null) => {
     if (transaction.current || docs.current[layoutRef.current.active] === page) return;
@@ -122,7 +127,7 @@ export function useWorkspaceTabs(options: Options) {
     if (page && docs.current[other]?.id === page.id) { docs.current = { ...docs.current, [other]: page };setDocuments(docs.current);focus(other);return; }
     docs.current = { ...docs.current, [layoutRef.current.active]: page };setDocuments(docs.current);
   }, [focus]);
-  return { ...layout, documents, docs, activeRef: layoutRef, transaction, busy, epochs, left, right, editor, accept, clearActive, register, focus, open, owner, restore, leave, flushAll, transfer, closeSplit, updatePage, syncActive,
+  return { ...layout, documents, docs, activeRef: layoutRef, transaction, busy, epochs, left, right, editor, accept, clearActive, register, focus, open, owner, restore, leave, flushAll, transfer, closeSplit, updatePage, rememberPage, syncActive,
     enable() { persist({ ...layoutRef.current, split: true });focus(otherPane(layoutRef.current.active)); },
     setRatio(value: number) { persist({ ...layoutRef.current, ratio: Math.max(0.2, Math.min(0.8, value)) }); },
     refresh(id: string) { setEpochs(old => ({ ...old, [id]: (old[id] ?? 0) + 1 })); },

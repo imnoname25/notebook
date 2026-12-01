@@ -1,4 +1,5 @@
 export type Section = {
+  visualAppearance?: unknown;
   id: string;
   notebookId: string;
   parentId: string | null;
@@ -10,6 +11,7 @@ export type Section = {
   updatedAt: string;
 };
 export type Notebook = {
+  visualAppearance?: unknown;
   id: string;
   title: string;
   icon: string;
@@ -21,6 +23,7 @@ export type Notebook = {
   sections: Section[];
 };
 export type PageSummary = {
+  visualAppearance?: unknown;
   id: string;
   sectionId: string;
   title: string;

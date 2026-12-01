@@ -3,17 +3,27 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ChevronDown, Ellipsis, Pin, X } from "lucide-react";
+import { ChevronDown, Ellipsis, FileText, Pin, X } from "lucide-react";
 import type { useDocumentTabs } from "./use-document-tabs";
+import { pageVisual, StudioIcon, studioRow } from "./studio-visual";
+import type { Notebook } from "./types";
 import type { DocumentTab } from "@/lib/document-tabs";
 
 type Controller = ReturnType<typeof useDocumentTabs>;
-export function DocumentTabs({ controller, keyboardActive = true, paneId, onMove, onReceive }: { controller: Controller; keyboardActive?: boolean; paneId?: string; onMove?(id: string): void; onReceive?(id: string): void }) {
+export function DocumentTabs({ controller, keyboardActive = true, paneId, notebooks = [], onMove, onReceive }: { controller: Controller; keyboardActive?: boolean; paneId?: string; notebooks?: Notebook[]; onMove?(id: string): void; onReceive?(id: string): void }) {
   const { tabs, activePageId, titles } = controller;
   const [sheet, setSheet] = useState(false);
   const dropArea = useRef<HTMLDivElement>(null);
   const [insertion, setInsertion] = useState<number | null>(null);
   const strip = useRef<HTMLDivElement>(null);
+  function icon(id: string) {
+    const meta = controller.metadata[id];
+    if (!meta) return null;
+    const notebook = notebooks.find((item) => item.sections.some((section) => section.id === meta.sectionId));
+    const visual = pageVisual(meta, notebook);
+    if (visual.icon === undefined && !meta.icon) return null;
+    return <span {...studioRow(visual)}><StudioIcon value={visual.icon} fallback={visual.icon === null ? <FileText size={13} /> : meta.icon} size={13} /></span>;
+  }
   const active = tabs.find(t => t.pageId === activePageId);
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("notebook:tabs-overlay", { detail: sheet }));
@@ -115,7 +125,7 @@ export function DocumentTabs({ controller, keyboardActive = true, paneId, onMove
         draggable onDragStart={event => { event.dataTransfer.effectAllowed = "move";event.dataTransfer.setData("text/notebook-tab", tab.pageId); }} onDragEnd={() => setInsertion(null)}>
         <span id={`document-tab-state-${tab.pageId}`} className="sr-only">{tab.pinned ? "Закреплена" : "Вкладка"}</span>
         <button id={`document-tab-${tab.pageId}`} type="button" role="tab" aria-controls={paneId ? `notebook-document-panel-${paneId}` : "notebook-document-panel"} aria-selected={tab.pageId === activePageId} aria-describedby={`document-tab-state-${tab.pageId}`} tabIndex={tab.pageId === activePageId ? 0 : -1} className="document-tab-activate" title={label(tab.pageId)}
-          onKeyDown={event => rove(event,index)} onClick={() => activate(tab.pageId)}>{tab.pinned && <Pin size={12} aria-hidden="true"/>}<span>{label(tab.pageId)}</span></button>
+          onKeyDown={event => rove(event,index)} onClick={() => activate(tab.pageId)}>{tab.pinned && <Pin size={12} aria-hidden="true"/>}{icon(tab.pageId)}<span>{label(tab.pageId)}</span></button>
         {menu(tab,index)}
         {!tab.pinned && <button type="button" className="document-tab-close" aria-label={`Закрыть вкладку: ${label(tab.pageId)}`} onClick={() => void controller.close([tab.pageId])}><X size={13}/></button>}
       </div>)}
@@ -126,7 +136,7 @@ export function DocumentTabs({ controller, keyboardActive = true, paneId, onMove
       <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[60] bg-black/35"/><Dialog.Content aria-describedby={undefined} className="document-tabs-sheet fixed inset-x-0 bottom-0 z-[70] overflow-y-auto rounded-t-lg border-t bg-popover p-3 text-popover-foreground">
         <div className="mb-2 flex items-center"><Dialog.Title className="flex-1 text-sm font-semibold">Открытые документы</Dialog.Title><Dialog.Close className="document-tabs-sheet-action" aria-label="Закрыть список документов"><X size={18}/></Dialog.Close></div>
         {tabs.map((tab,index) => <div className="document-tabs-sheet-row" data-active={tab.pageId === activePageId} key={tab.pageId}>
-          <button type="button" aria-current={tab.pageId === activePageId ? "page" : undefined} className="document-tabs-sheet-label" onClick={() => activate(tab.pageId)}>{tab.pinned && <Pin size={14}/>}<span>{label(tab.pageId)}</span></button>
+          <button type="button" aria-current={tab.pageId === activePageId ? "page" : undefined} className="document-tabs-sheet-label" onClick={() => activate(tab.pageId)}>{tab.pinned && <Pin size={14}/>}{icon(tab.pageId)}<span>{label(tab.pageId)}</span></button>
           {menu(tab,index)}
           <button type="button" className="document-tabs-sheet-action" aria-label={`${tab.pinned ? "Открепить" : "Закрепить"} вкладку: ${label(tab.pageId)}`} onClick={() => controller.pin(tab.pageId)}><Pin size={16}/></button>
           {!tab.pinned && <button type="button" className="document-tabs-sheet-action" aria-label={`Закрыть вкладку: ${label(tab.pageId)}`} onClick={() => void controller.close([tab.pageId])}><X size={17}/></button>}

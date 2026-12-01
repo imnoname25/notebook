@@ -33,6 +33,7 @@ import { SortableItem, SortableList } from "./sortable";
 import { NativeRowDragHandle, RowSelect } from "./row-actions";
 import type { Notebook, Section } from "./types";
 import type { SectionAccentIntensity } from "@/lib/content-appearance";
+import { notebookVisual, sectionVisual, StudioIcon, studioRow } from "./studio-visual";
 import { SectionIcon } from "./section-icon";
 import { t } from "@/lib/i18n/messages";
 import { ensureExpandedNotebook, toggleExpandedNotebook } from "@/lib/notebook-tree-state";
@@ -83,6 +84,7 @@ function SectionTree({
   onReorder,
   intensity,
   notebookColor,
+  ownerNotebook,
   nativeAndroid,
   actionsMode,
   depth = 0,
@@ -97,6 +99,7 @@ function SectionTree({
   onReorder(notebookId: string, parentId: string | null, ids: string[]): void;
   intensity: SectionAccentIntensity;
   notebookColor: string;
+  ownerNotebook: Notebook;
   nativeAndroid: boolean;
   actionsMode: boolean;
   depth?: number;
@@ -110,7 +113,10 @@ function SectionTree({
       onReorder={(ids) => onReorder(notebookId, parentId, ids)}
       rowDrag
     >
-      {siblings.map((section) => (
+      {siblings.map((section) => {
+        const visual = sectionVisual(section, ownerNotebook);
+        const row = studioRow(visual);
+        return (
         <SortableItem id={section.id} key={section.id}>
           {({
             setNodeRef,
@@ -129,6 +135,7 @@ function SectionTree({
               )}
             >
               <div
+                {...row}
                 data-nav-row="section"
                 data-drop-target={isOver && !isDragging}
                 data-section-color={resolveAppearanceAccent(
@@ -143,7 +150,7 @@ function SectionTree({
                     ? "text-accent-foreground"
                     : "text-muted-foreground hover:text-foreground",
                 )}
-                style={{ "--notebook-section-depth": depth } as CSSProperties}
+                style={{ ...row.style, "--notebook-section-depth": depth } as CSSProperties}
               >
                 {nativeAndroid && <NativeRowDragHandle listeners={listeners} />}
                 <RowSelect
@@ -157,8 +164,9 @@ function SectionTree({
                   className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left md:min-h-9"
                   onClick={() => onSelect(section)}
                 >
+                  <StudioIcon value={visual.icon} fallback={<span className="studio-icon shrink-0">
                   <SectionIcon
-                    value={section.icon}
+                    value={visual.icon === null ? null : section.icon}
                     size={15}
                     className={cn(
                       "shrink-0",
@@ -171,7 +179,8 @@ function SectionTree({
                       ],
                     )}
                   />
-                  <span className="truncate">{section.title}</span>
+                  </span>} size={15} />
+                  <span className="studio-label truncate">{section.title}</span>
                 </RowSelect>
                 {!nativeAndroid && <><button
                   className="flex size-11 shrink-0 items-center justify-center rounded opacity-100 hover:bg-background md:size-7 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
@@ -199,6 +208,7 @@ function SectionTree({
                 onReorder={onReorder}
                 intensity={intensity}
                 notebookColor={notebookColor}
+                    ownerNotebook={ownerNotebook}
                 nativeAndroid={nativeAndroid}
                 actionsMode={actionsMode}
                 depth={depth + 1}
@@ -206,7 +216,7 @@ function SectionTree({
             </div>
           )}
         </SortableItem>
-      ))}
+      ); })}
     </SortableList>
   );
 }
@@ -333,8 +343,10 @@ function NotebookSidebarTree(props: Props) {
           rowDrag
         >
           {ordered.map((notebook) => {
+            const visual = notebookVisual(notebook);
             const active = notebook.id === props.activeNotebookId;
             const expanded = expandedIds.has(notebook.id);
+            const DefaultNotebookIcon = NOTEBOOK_ICON_COMPONENTS.notebook;
             const Icon =
               NOTEBOOK_ICON_COMPONENTS[
                 isNotebookIcon(notebook.icon) ? notebook.icon : "notebook"
@@ -367,6 +379,7 @@ function NotebookSidebarTree(props: Props) {
                     )}
                   >
                     <div
+                      {...studioRow(visual)}
                       data-nav-row="notebook"
                       data-drop-target={isOver && !isDragging}
                       aria-current={active ? "page" : undefined}
@@ -398,12 +411,12 @@ function NotebookSidebarTree(props: Props) {
                         <span
                           className={cn(
                             "flex size-6 shrink-0 items-center justify-center rounded text-white",
-                            color,
+                            visual.mode === undefined && (!visual.iconColor || visual.iconColor === "default") ? color : "studio-icon",
                           )}
                         >
-                          <Icon size={14} />
+                          <StudioIcon value={visual.icon} fallback={visual.icon === null ? <DefaultNotebookIcon size={14} /> : <Icon size={14} />} size={14} />
                         </span>
-                        <span className="min-w-0 flex-1 truncate">{notebook.title}</span>
+                        <span className="studio-label min-w-0 flex-1 truncate">{notebook.title}</span>
                         <span className="notebook-nav-count" aria-hidden="true" title={`${notebook.sections.length} разделов`}>{notebook.sections.length}</span>
                       </button>
                       <button
@@ -429,6 +442,7 @@ function NotebookSidebarTree(props: Props) {
                           onReorder={props.onSectionReorder}
                           intensity={props.sectionAccentIntensity ?? "moderate"}
                           notebookColor={notebook.color}
+                          ownerNotebook={notebook}
                           nativeAndroid={props.nativeAndroid}
                           actionsMode={actionsMode}
                         />

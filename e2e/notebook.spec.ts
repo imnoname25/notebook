@@ -143,16 +143,17 @@ test("page move updates breadcrumbs and persists its destination", async ({ page
 test("notebook appearance survives reload", async ({ page }) => {
   await login(page);
   await page.getByRole("button", { name: "Действия блокнота Работа" }).click();
-  await page.getByRole("button", { name: "Настроить блокнот" }).click();
-  await page.getByRole("button", { name: "Фиолетовый" }).click();
-  await page.getByRole("button", { name: "Дом" }).click();
-  const saved = page.waitForResponse(response => response.request().method() === "PATCH" && /\/api\/notebooks\/[^/]+$/.test(new URL(response.url()).pathname));
-  await page.getByRole("button", { name: "Сохранить" }).click();
-  expect((await saved).ok()).toBe(true);
-  await expect(page.locator('[data-notebook-title="Работа"]')).toHaveAttribute("data-notebook-color", "violet");
+  await page.getByRole("button", { name: "Оформление", exact: true }).click();
+  const studio = page.getByRole("dialog", { name: "Оформление блокнота" });
+  await studio.getByRole("button", { name: "Цветовой акцент: Фиолетовый" }).click();
+  await studio.getByLabel("Режим выделения").selectOption("stripe");
+  await studio.getByLabel("Поиск иконок").fill("home");
+  await studio.getByRole("button", { name: "House Дом" }).click();
+  await expect(studio.getByRole("status")).toHaveText("Сохранено");
   await page.reload();
-  await expect(page.locator('[data-notebook-title="Работа"]')).toHaveAttribute("data-notebook-color", "violet");
-  await expect(page.locator('[data-notebook-title="Работа"]')).toHaveAttribute("data-notebook-icon", "home");
+  const row = page.locator('[data-notebook-title="Работа"] [data-nav-row="notebook"]');
+  await expect(row).toHaveAttribute("data-studio-mode", "stripe");
+  await expect(row.locator('[data-studio-icon="lucide:house"]')).toBeVisible();
 });
 
 test("overview, recent, outline, quick switcher and undo form one workflow", async ({ page }) => {

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { ArrowLeft, FileText, ListTree, Loader2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n/messages";
+import { notebookVisual, pageVisual, sectionVisual, StudioIcon, studioRow } from "./studio-visual";
 import { resolveAppearanceAccent } from "@/lib/content-appearance";
 import type {
   EditorSaveController,
@@ -84,6 +85,7 @@ export function EditorPane({
   paneActive?: boolean;
   navigationBusy?: boolean;
 }) {
+  const visual = page ? pageVisual(page, notebook ?? undefined) : {};
   const unsupported = page ? unsupportedEditorBlocks(page.content) : [];
   return (
     <main className="notebook-editor-pane flex h-full min-h-0 min-w-0 flex-col bg-card shadow-[inset_1px_0_0_color-mix(in_srgb,var(--border)_45%,transparent)]">
@@ -101,27 +103,29 @@ export function EditorPane({
         >
           <button type="button" className="notebook-breadcrumb-back flex size-11 shrink-0 items-center justify-center rounded hover:bg-accent md:hidden" aria-label="Страницы" onClick={onBack}><ArrowLeft size={18}/></button>
           <button
-          className="max-w-[38%] truncate hover:text-foreground md:max-w-[28%]"
+          className="flex max-w-[38%] items-center gap-1 truncate hover:text-foreground md:max-w-[28%]"
             title={notebook?.title}
             onClick={onNotebookClick}
           >
-            {notebook?.title}
+            {notebook && <StudioIcon value={notebookVisual(notebook).icon} size={14} />}
+            <span className="truncate">{notebook?.title}</span>
           </button>
           <span aria-hidden="true" className="text-muted-foreground/60">
             /
           </span>
         <span aria-hidden="true" className="md:hidden">…</span>
         <button
-          className="hidden max-w-[28%] truncate hover:text-foreground md:block"
+          className="hidden max-w-[28%] items-center gap-1 truncate hover:text-foreground md:flex"
             title={section?.title}
             onClick={onSectionClick}
           >
-            {section?.title}
+            {section && <StudioIcon value={sectionVisual(section, notebook ?? undefined).icon} size={14} />}
+            <span className="truncate">{section?.title}</span>
           </button>
           <span aria-hidden="true" className="text-muted-foreground/60">
             /
           </span>
-          {page.icon && <span aria-hidden="true">{page.icon}</span>}
+          <span {...studioRow(visual)}><StudioIcon value={visual.icon} fallback={visual.icon === null ? <FileText size={14} /> : page.icon} size={14} /></span>
           <span
             className="min-w-0 truncate font-medium text-foreground/85"
             title={page.title}

@@ -3,11 +3,11 @@ import { apiError, readJson, requireAccountUser, validateRequestOrigin } from "@
 import { db } from "@/lib/db";
 import { getApplicationSettings } from "@/lib/services/settings-service";
 import { updateAccountPreferences } from "@/lib/services/account-preferences";
-import { normalizeAppearance } from "@/lib/appearance-preferences";
+import { normalizeAppearance, studioLibrarySchema } from "@/lib/appearance-preferences";
 import { accountPreferencesSchema } from "@/lib/validation";
 
 function publicPreferences(settings: { interfaceDensity: string; sectionAccentIntensity: string; pageListView: string; defaultPagePreset: string; startScreen: string; editorSpellcheck: boolean; editorCodeLineNumbers: boolean; editorCompactMode: boolean; editorContentWidth: string; appearance?: unknown }, autosaveDelayMs: number) {
-  return { ...settings, appearance: normalizeAppearance(settings.appearance), appearanceConfigured: Boolean(settings.appearance && typeof settings.appearance === "object" && Object.keys(settings.appearance).length), autosaveDelayMs };
+  return { ...settings, appearance: normalizeAppearance(settings.appearance), studioLibrary: studioLibrarySchema.safeParse(settings.appearance).data ?? {}, appearanceConfigured: Boolean(settings.appearance && typeof settings.appearance === "object" && Object.keys(settings.appearance).some((key) => !Object.hasOwn(studioLibrarySchema.shape, key))), autosaveDelayMs };
 }
 
 export async function GET() {

@@ -40,11 +40,10 @@ import { SearchView } from "./search-view";
 import { useWorkspaceSearch, type WorkspaceScreen } from "./use-workspace-search";
 import { searchFromUrl, type WorkspaceSearch } from "@/lib/workspace-search";
 import { TrashView, type TrashItem } from "./trash-view";
-import { AppearanceDialog, type NotebookAppearanceInput } from "./appearance-dialog";
-import {
-  PageAppearanceDialog,
-  SectionAppearanceDialog,
-} from "./content-appearance-dialog";
+import dynamic from "next/dynamic";
+import { notebookVisual, sectionVisual } from "./studio-visual";
+import { SectionIcon } from "./section-icon";
+import { NOTEBOOK_ICON_COMPONENTS, isNotebookIcon } from "@/lib/notebook-appearance";
 import { MoveDialog, type MoveTarget } from "./move-dialog";
 import { VersionHistory } from "./version-history";
 import { activateDraftUser, clearDrafts, hasLocalDrafts, pruneDrafts } from "@/lib/local-drafts";
@@ -98,6 +97,8 @@ import {
   type PageListView,
   type SectionAccentIntensity,
 } from "@/lib/content-appearance";
+
+const PersonalizationStudio = dynamic(() => import("./personalization-studio").then((module) => module.PersonalizationStudio), { ssr: false });
 
 type ActionTarget =
   | { type: "notebook"; item: Notebook }
@@ -693,9 +694,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
         else if (state.navigationOpen) setNavigationOpen(false);
         else if (state.outlineOpen) setOutlineOpen(false);
         else if (state.historyOpen) setHistoryOpen(false);
-        else if (state.appearanceNotebook) setAppearanceNotebook(null);
-        else if (state.appearanceSection) setAppearanceSection(null);
-        else if (state.appearancePage) setAppearancePage(null);
+        else if (state.appearanceNotebook || state.appearanceSection || state.appearancePage) window.dispatchEvent(new Event("notebook-studio-close"));
         else if (state.moveTarget) setMoveTarget(null);
         else if (state.dataSettingsOpen) setDataSettingsOpen(false);
         else if (state.settingsOpen) setSettingsOpen(false);
@@ -1141,20 +1140,6 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
     catch (cause) { setAuthLeaving(false);report(cause); }
   }
 
-  async function saveAppearance(input: NotebookAppearanceInput) {
-    if (!appearanceNotebook) return;
-    try {
-      await api(
-        `/api/notebooks/${appearanceNotebook.id}`,
-        jsonOptions("PATCH", input),
-      );
-      await loadNotebooks();
-    } catch (cause) {
-      report(cause);
-      throw cause;
-    }
-  }
-
   async function moveSelected(destinationId: string) {
     const target = moveTarget;
     if (!target) return;
@@ -1532,6 +1517,7 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
                 error={pagesError}
                 onRetry={() => setWorkspaceRevision(value => value + 1)}
                 notebookColor={activeNotebook?.color}
+                notebook={activeNotebook ?? undefined}
                 viewMode={pageListView}
                 onViewModeChange={(mode) => {
                   const previous = pageListView;
@@ -1667,12 +1653,12 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
             >
               Переименовать
             </button>
-            {actionTarget.type === "notebook" && (
+            {(actionTarget.type === "notebook" || actionTarget.type === "section" || actionTarget.type === "page") && (
               <button
                 className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
                 onClick={() => void runAction("appearance")}
               >
-                Настроить блокнот
+                Оформление
               </button>
             )}
             {actionTarget.type === "notebook" && (
@@ -1699,22 +1685,6 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
                 onClick={() => void runAction("move")}
               >
                 Переместить раздел
-              </button>
-            )}
-            {actionTarget.type === "section" && (
-              <button
-                className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
-                onClick={() => void runAction("appearance")}
-              >
-                Оформление раздела
-              </button>
-            )}
-            {actionTarget.type === "page" && (
-              <button
-                className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
-                onClick={() => void runAction("appearance")}
-              >
-                Оформление
               </button>
             )}
             {actionTarget.type === "page" && (
@@ -1791,56 +1761,60 @@ function NotebookWorkspace({ user, initialLocation }: NotebookAppProps) {
           </Dialog.Content>
         </Dialog.Portal>}
       </Dialog.Root>
-      {appearanceNotebook && (
-        <AppearanceDialog
-          key={appearanceNotebook.id}
-          notebook={appearanceNotebook}
-          open
-          onOpenChange={(open) => {
-            if (!open) setAppearanceNotebook(null);
+      {appearanceNotebook && (() => {
+        const Icon = NOTEBOOK_ICON_COMPONENTS[isNotebookIcon(appearanceNotebook.icon) ? appearanceNotebook.icon : "notebook"];
+        return <PersonalizationStudio key={appearanceNotebook.id}
+          target={{ kind: "notebook", item: appearanceNotebook }}
+          parent={{}} fallback={<Icon size={17} />}
+          onClose={() => setAppearanceNotebook(null)}
+          onSaved={(patch) => {
+            const { icon, ...rest } = patch;
+            setNotebooks((items) => items.map((item) => item.id === appearanceNotebook.id
+              ? { ...item, ...rest, icon: icon ?? item.icon } : item));
           }}
-          onSave={saveAppearance}
-        />
-      )}
-      {appearanceSection && (
-        <SectionAppearanceDialog
-          section={appearanceSection}
+        />;
+      })()}
+      {appearanceSection && (() => {
+        const notebook = notebooks.find((item) => item.id === appearanceSection.notebookId);
+        const parent = notebook?.sections.find((item) => item.id === appearanceSection.parentId);
+        return <PersonalizationStudio key={appearanceSection.id}
+          target={{ kind: "section", item: appearanceSection }}
+          parent={parent ? sectionVisual(parent, notebook) : notebook ? notebookVisual(notebook) : {}}
+          fallback={<SectionIcon value={appearanceSection.icon} />}
           onClose={() => setAppearanceSection(null)}
-          onSaved={(section) => {
-            setNotebooks((items) =>
-              items.map((notebook) =>
-                notebook.id === section.notebookId
-                  ? {
-                      ...notebook,
-                      sections: notebook.sections.map((item) =>
-                        item.id === section.id ? section : item,
-                      ),
-                    }
-                  : notebook,
-              ),
-            );
+          onSaved={({ icon, color, visualAppearance }) => {
+            setNotebooks((items) => items.map((item) => item.id === appearanceSection.notebookId ? {
+              ...item,
+              sections: item.sections.map((section) => section.id === appearanceSection.id ? {
+                ...section,
+                icon: icon === undefined ? section.icon : icon,
+                color: color ?? section.color,
+                visualAppearance: visualAppearance ?? section.visualAppearance,
+              } : section),
+            } : item));
           }}
-          onError={report}
-        />
-      )}
-      {appearancePage && (
-        <PageAppearanceDialog
-          page={appearancePage}
+        />;
+      })()}
+      {appearancePage && (() => {
+        const notebook = notebooks.find((item) => item.sections.some((section) => section.id === appearancePage.sectionId));
+        const section = notebook?.sections.find((item) => item.id === appearancePage.sectionId);
+        return <PersonalizationStudio key={appearancePage.id}
+          target={{ kind: "page", item: appearancePage }}
+          parent={section ? sectionVisual(section, notebook) : {}}
+          fallback={appearancePage.icon ?? "📄"}
           onClose={() => setAppearancePage(null)}
-          onSaved={(page) => {
-            setPages((items) =>
-              items.map((item) =>
-                item.id === page.id ? { ...item, ...page, sortOrder: item.sortOrder } : item,
-              ),
-            );
-            if (activePageRef.current?.id === page.id) {
-              activePageRef.current = { ...activePageRef.current, ...page };
+          onSaved={(patch) => {
+            setPages((items) => items.map((item) => item.id === appearancePage.id ? { ...item, ...patch } : item));
+            const document = Object.values(workspace.docs.current).find((item) => item?.id === appearancePage.id);
+            workspace.rememberPage({ ...appearancePage, ...patch });
+            if (document) workspace.updatePage({ ...document, ...patch });
+            if (activePageRef.current?.id === appearancePage.id) {
+              activePageRef.current = { ...activePageRef.current, ...patch };
               setActivePage(activePageRef.current);
             }
           }}
-          onError={report}
-        />
-      )}
+        />;
+      })()}
       <MoveDialog
         target={moveTarget}
         notebooks={notebooks}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pageVisualAppearanceSchema, visualAppearanceSchema } from "./visual-appearance";
 import { blockNoteContentSchema } from "./blocknote-content-schema";
 export { blockNoteContentSchema } from "./blocknote-content-schema";
 import { MAX_ARTICLE_IMAGES, savedArticleBlocks, savedArticleImageKey } from "./saved-article-format";
@@ -18,7 +19,7 @@ import {
   PAGE_PATTERNS,
 } from "@/lib/content-appearance";
 
-export const DATA_FORMAT_VERSION = 7 as const;
+export const DATA_FORMAT_VERSION = 8 as const;
 export const SAVED_ITEMS_DATA_FORMAT_VERSION = 6 as const;
 export const FILE_INTEGRITY_DATA_FORMAT_VERSION = 6 as const;
 export const ARTICLES_DATA_FORMAT_VERSION = 7 as const;
@@ -60,6 +61,7 @@ const portablePageSchema = z
   .object({
     key: z.string().min(1).max(100),
     title: z.string().min(1).max(200),
+    visualAppearance: pageVisualAppearanceSchema.optional(),
     icon: z.string().max(16).nullable().optional(),
     color: z.enum(ACCENT_COLORS).optional(),
     coverAttachmentKey: z.string().min(1).max(100).nullable().optional(),
@@ -87,6 +89,7 @@ const portableSectionSchema = z
     key: z.string().min(1).max(100),
     parentKey: z.string().min(1).max(100).nullable(),
     title: z.string().min(1).max(200),
+    visualAppearance: visualAppearanceSchema.optional(),
     icon: z.enum(SECTION_ICONS).nullable(),
     color: z.enum(ACCENT_COLORS).optional(),
     sortOrder: z.number().int().min(0),
@@ -102,6 +105,7 @@ const portableNotebookSchema = z
   .object({
     key: z.string().min(1).max(100),
     title: z.string().min(1).max(200),
+    visualAppearance: visualAppearanceSchema.optional(),
     icon: z.enum(NOTEBOOK_ICONS),
     color: z.enum(NOTEBOOK_COLORS),
     coverType: z.enum(NOTEBOOK_COVER_TYPES).optional(),
@@ -201,6 +205,7 @@ export const manifestSchema = z
       z.literal(LINKS_DATA_FORMAT_VERSION),
       z.literal(SECTION_ICONS_DATA_FORMAT_VERSION),
       z.literal(SAVED_ITEMS_DATA_FORMAT_VERSION),
+      z.literal(ARTICLES_DATA_FORMAT_VERSION),
       z.literal(DATA_FORMAT_VERSION),
     ]),
     createdAt: portableDate,
@@ -231,6 +236,7 @@ export const pageExportSchema = z
           z.literal(LINKS_DATA_FORMAT_VERSION),
           z.literal(SECTION_ICONS_DATA_FORMAT_VERSION),
           z.literal(SAVED_ITEMS_DATA_FORMAT_VERSION),
+          z.literal(ARTICLES_DATA_FORMAT_VERSION),
           z.literal(DATA_FORMAT_VERSION),
         ]),
         createdAt: portableDate,

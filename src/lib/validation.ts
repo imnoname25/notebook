@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pageVisualAppearanceSchema, visualAppearanceSchema } from "./visual-appearance";
 import { appearancePatchSchema } from "./appearance-preferences";
 import { workspaceSearchSchema } from "@/lib/workspace-search";
 import { NOTEBOOK_COLORS, NOTEBOOK_ICONS } from "@/lib/notebook-appearance";
@@ -20,16 +21,18 @@ export const twoFactorSetupSchema = z.object({ password: z.string().min(8).max(1
 export const twoFactorDisableSchema = twoFactorSetupSchema.extend({ code: z.string().trim().min(6).max(32) }).strict();
 export const notebookCreateSchema = z.object({ title, icon: z.enum(NOTEBOOK_ICONS).optional(), color: z.enum(NOTEBOOK_COLORS).optional() }).strict();
 export const notebookUpdateSchema = notebookCreateSchema.partial().extend({
+  visualAppearance: visualAppearanceSchema.optional(),
   coverType: z.enum(NOTEBOOK_COVER_TYPES).optional(),
   coverValue: z.enum([...NOTEBOOK_COVER_GRADIENTS, ...NOTEBOOK_COLORS]).nullable().optional(),
   coverUploadId: z.string().min(1).nullable().optional(),
 }).strict();
 export const sectionCreateSchema = z.object({ notebookId: z.string().min(1), parentId: z.string().min(1).nullable().optional(), title, icon: z.enum(SECTION_ICONS).nullable().optional(), color: z.enum(ACCENT_COLORS).optional() }).strict();
-export const sectionUpdateSchema = z.object({ title, icon: z.enum(SECTION_ICONS).nullable(), color: z.enum(ACCENT_COLORS), parentId: z.string().min(1).nullable() }).partial().strict();
+export const sectionUpdateSchema = z.object({ title, visualAppearance: visualAppearanceSchema, icon: z.enum(SECTION_ICONS).nullable(), color: z.enum(ACCENT_COLORS), parentId: z.string().min(1).nullable() }).partial().strict();
 export const recentPageSchema = z.object({ pageId: z.string().min(1) }).strict();
 export const recentListSchema = z.object({ limit: z.coerce.number().int().min(1).max(20).default(12), notebookId: z.string().min(1).optional() });
 export const pageCreateSchema = z.object({ sectionId: z.string().min(1), title: title.optional(), templateId: z.string().min(1).optional() }).strict();
 export const pageUpdateSchema = z.object({
+  visualAppearance: pageVisualAppearanceSchema,
   title, content: z.array(z.record(z.string(), z.unknown())), isFavorite: z.boolean(),
   icon: z.string().max(16).nullable().refine(isPageIcon, "Некорректная иконка"), color: z.enum(ACCENT_COLORS), coverUploadId: z.string().min(1).nullable(),
   backgroundType: z.enum(PAGE_BACKGROUND_TYPES), backgroundColor: z.enum(ACCENT_COLORS), backgroundGradient: z.enum(PAGE_GRADIENTS).nullable(),

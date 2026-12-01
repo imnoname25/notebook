@@ -147,6 +147,7 @@ export async function duplicatePage(userId: string, pageId: string) {
         sectionId: page.sectionId,
         title: `${page.title} — копия`,
         icon: page.icon,
+        visualAppearance: page.visualAppearance as Prisma.InputJsonObject,
         color: page.color,
         backgroundType: page.backgroundType,
         backgroundColor: page.backgroundColor,

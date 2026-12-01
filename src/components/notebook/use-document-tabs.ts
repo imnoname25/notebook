@@ -7,7 +7,7 @@ import { addsDocumentTab, closeDocumentTabs, EMPTY_TABS, mergeRestoredTabs, open
 import { getPageHref } from "@/lib/workspace-navigation";
 
 export type DocumentHistory = "push" | "replace" | "none";
-type Meta = { id: string; title: string };
+type Meta = { id: string; title: string; sectionId?: string; icon?: string | null; visualAppearance?: unknown };
 type Options = {
   userId: string;
   storageKey?: string;
@@ -23,6 +23,8 @@ export function useDocumentTabs(options: Options) {
   const ref = useRef(state);const callbacks = useRef(options);
   useLayoutEffect(() => { callbacks.current = options; });
   const transitions = useRef(new DocumentTransitionQueue());
+  const [metadata, setMetadata] = useState<Record<string, Meta>>({});
+  const remember = useCallback((page: Meta) => setMetadata((old) => ({ ...old, [page.id]: { id: page.id, title: page.title, sectionId: page.sectionId, icon: page.icon, visualAppearance: page.visualAppearance } })), []);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const hydrated = useRef(false);
@@ -50,8 +52,8 @@ export function useDocumentTabs(options: Options) {
     if (ref.current.tabs.length >= 100 && addsDocumentTab(ref.current, id, opening)) { callbacks.current.notice("Открыто 100 вкладок. Закройте ненужные документы перед открытием новых.");return false; }
     const meta = await callbacks.current.load(id, history, current, signal);
     if (!meta || !current()) return false;
-    title(meta.id, meta.title);commit(openDocumentTab(ref.current, id, opening, Date.now(), insertion));return true;
-  }); }, [commit, run, title]);
+    title(meta.id, meta.title);remember(meta);commit(openDocumentTab(ref.current, id, opening, Date.now(), insertion));return true;
+  }); }, [commit, run, title, remember]);
   const leave = useCallback((operation: () => void) => { intent.current++;return run(async current => {
     await callbacks.current.flush();if (!current()) return false;operation();return true;
   }); }, [run]);
@@ -62,11 +64,11 @@ export function useDocumentTabs(options: Options) {
       next = closeDocumentTabs(ref.current, ids, explicit);
       if (next.activePageId) {
         const meta = await callbacks.current.load(next.activePageId, "replace", current, signal);
-        if (!meta || !current()) return false;title(meta.id, meta.title);
+        if (!meta || !current()) return false;title(meta.id, meta.title);remember(meta);
       } else callbacks.current.clear();
     }
     commit(next);return true;
-  }); }, [commit, run, title]);
+  }); }, [commit, run, title, remember]);
   const pin = useCallback((id: string) => commit(pinDocumentTab(ref.current, id)), [commit]);
   const reorder = useCallback((id: string, target: string) => commit(reorderDocumentTab(ref.current, id, target)), [commit]);
   const restore = useCallback(async (explicit: string | null, activate = true) => {
@@ -78,7 +80,7 @@ export function useDocumentTabs(options: Options) {
     const excluded = callbacks.current.excludeRestored?.();
     if (excluded) saved = { ...saved, tabs: saved.tabs.filter(tab => !excluded.has(tab.pageId)), activePageId: saved.activePageId && !excluded.has(saved.activePageId) ? saved.activePageId : null };
     const available = new Set<string>();let missing = 0;let offline = false;
-    const metaSchema = z.object({ page: z.object({ id: z.string(), title: z.string() }) });
+    const metaSchema = z.object({ page: z.object({ id: z.string(), title: z.string(), sectionId: z.string().optional(), icon: z.string().nullable().optional(), visualAppearance: z.unknown().optional() }) });
     // Bound validation concurrency; no restored document content enters session state.
     const ids = [...new Set([...saved.tabs.map(t => t.pageId), ...(saved.activePageId ? [saved.activePageId] : [])])];
     for (let offset = 0; offset < ids.length; offset += 4) {
@@ -87,7 +89,7 @@ export function useDocumentTabs(options: Options) {
           const response = await fetch(`/api/pages/${encodeURIComponent(pageId)}`);
           if (response.status === 404) { missing++;return; }
           if (!response.ok) throw new Error("SESSION_VALIDATION_UNAVAILABLE");
-          const { page } = metaSchema.parse(await response.json());available.add(pageId);title(page.id, page.title);
+          const { page } = metaSchema.parse(await response.json());available.add(pageId);title(page.id, page.title);remember(page);
         } catch { available.add(pageId);offline = true; }
       }));
     }
@@ -100,13 +102,13 @@ export function useDocumentTabs(options: Options) {
     if (offline) callbacks.current.notice("Часть вкладок пока не проверена: повторите открытие после восстановления соединения");
     const id = explicit ?? saved.activePageId;
     if (id && activate) await open(id, "current", "replace");
-  }, [commit, open, title]);
+  }, [commit, open, title, remember]);
   useEffect(() => {
     alive.current = true;
     const queue = transitions.current;
     return () => { alive.current = false;queue.cancel(); };
   }, []);
-  return { ...state, titles, busy, open, close, leave, pin, reorder, restore, title, replaceSession: commit, snapshot: () => ref.current,
+  return { ...state, titles, metadata, remember, busy, open, close, leave, pin, reorder, restore, title, replaceSession: commit, snapshot: () => ref.current,
     settle: async () => { transitions.current.cancel();await transitions.current.idle(); },
   };
 }

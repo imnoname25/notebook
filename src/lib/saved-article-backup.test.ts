@@ -11,7 +11,7 @@ const article = () => ({
 
 describe("portable Saved Article v7 contracts", () => {
   it("pins each capability independently of the current writer version", () => {
-    expect(DATA_FORMAT_VERSION).toBe(7);
+    expect(DATA_FORMAT_VERSION).toBe(8);
     expect(SAVED_ITEMS_DATA_FORMAT_VERSION).toBe(6);
     expect(FILE_INTEGRITY_DATA_FORMAT_VERSION).toBe(6);
     expect(ARTICLES_DATA_FORMAT_VERSION).toBe(7);

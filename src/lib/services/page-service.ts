@@ -13,6 +13,7 @@ import { syncLiveWidgetIndex } from "@/lib/services/live-widget-service";
 import { lockOwnedPage } from "./page-write-lock";
 
 export type PageSaveInput = {
+  visualAppearance?: import("@/lib/visual-appearance").PageVisualAppearance;
   title?: string;
   content?: Record<string, unknown>[];
   isFavorite?: boolean;
@@ -56,6 +57,7 @@ export async function savePage(userId: string, pageId: string, input: PageSaveIn
       if (!background) throw new ApiError(400, "Фон должен принадлежать этой странице");
     }
     const data: Prisma.PageUpdateInput = {
+      ...(input.visualAppearance === undefined ? {} : { visualAppearance: input.visualAppearance }),
       ...(input.title === undefined ? {} : { title: input.title }),
       ...(input.isFavorite === undefined ? {} : { isFavorite: input.isFavorite }),
       ...(input.icon === undefined ? {} : { icon: input.icon }),

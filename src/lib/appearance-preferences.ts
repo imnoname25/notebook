@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { studioColorSchema, studioIconSchema } from "./visual-appearance";
 import { THEMES, THEME_REGISTRY } from "./themes";
 
 export const UI_FONTS = ["theme", "inter", "geist", "ibm-plex-sans", "manrope", "source-sans-3"] as const;
@@ -8,6 +9,9 @@ export const FONT_LABELS: Record<string, string> = {
   manrope: "Manrope", "source-sans-3": "Source Sans 3", literata: "Literata", "jetbrains-mono": "JetBrains Mono",
 };
 const fields = {
+  studioRecentIcons: z.array(studioIconSchema).max(16),
+  studioFavoriteIcons: z.array(studioIconSchema).max(40),
+  studioRecentColors: z.array(studioColorSchema).max(7),
   formattingToolbarMode: z.enum(["compact", "full"]),
   theme: z.enum(THEMES),
   uiFont: z.enum(UI_FONTS),
@@ -45,3 +49,10 @@ export function normalizeAppearance(input: unknown): AppearancePreferences {
     lineHeight: appearanceSchema.shape.lineHeight.safeParse(value.lineHeight).data ?? DEFAULT_APPEARANCE.lineHeight,
   };
 }
+
+
+export const studioLibrarySchema = z.object({
+  studioRecentIcons: fields.studioRecentIcons.optional(),
+  studioFavoriteIcons: fields.studioFavoriteIcons.optional(),
+  studioRecentColors: fields.studioRecentColors.optional(),
+});

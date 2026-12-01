@@ -5,7 +5,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createZipArchive } from "@/lib/archive";
-import { type ArchiveData, type DataManifest } from "@/lib/data-format";
+import { DATA_FORMAT_VERSION, type ArchiveData, type DataManifest } from "@/lib/data-format";
 import { savedItemCreateSchema } from "@/lib/saved-item-validation";
 import * as storage from "@/lib/storage";
 
@@ -17,7 +17,7 @@ vi.mock("node:fs/promises", async importOriginal => {
 const enabled = Boolean(process.env.TEST_DATABASE_URL) && process.env.TEST_RESET_DATABASE === "1";
 if (enabled) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
+describe.skipIf(!enabled)("Saved Articles portable backup", () => {
   let db: typeof import("@/lib/db").db;
   let exports: typeof import("./export-service");
   let imports: typeof import("./import-service");
@@ -125,7 +125,7 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
     await exports.writePortableArchive(owner, fullExport, { ...options, backup: false });
     const prepared = await prepare(fullExport, false);
     try {
-      expect(prepared.manifest?.version).toBe(7);
+      expect(prepared.manifest?.version).toBe(DATA_FORMAT_VERSION);
       expect(prepared.data?.savedItems).toEqual(expected);
       const target = await db.user.create({ data: { email: "title-states@test.local", name: "Target", passwordHash: "unused" } });
       await imports.commitImport(target.id, prepared);
@@ -194,7 +194,7 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
     const file = path.join(directory, "full-export.zip");
     await exports.writePortableArchive(owner, file, { ...options, backup: false });
     const prepared = await prepare(file, false);
-    expect(prepared.manifest?.version).toBe(7);
+    expect(prepared.manifest?.version).toBe(DATA_FORMAT_VERSION);
     expect(JSON.stringify(prepared.data)).not.toMatch(/leaseToken|attempts|generation|SavedArticleJob/);
     const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Offline"));
     const target = await db.user.create({ data: { email: "target@test.local", name: "Target", passwordHash: "unused" } });
@@ -223,7 +223,7 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
     } finally { await imports.disposePreparedImport(prepared); }
   });
 
-  it("restores a video card with an older local copy and omits operational metadata diagnostics from v7", async () => {
+  it("restores a video card with an older local copy and omits operational metadata diagnostics from backup", async () => {
     const url = "https://youtu.be/testVideo_1";
     await db.savedItem.update({ where: { id: itemId }, data: {
       url, metadataSiteName: "YouTube · Channel", metadataJob: { create: { failed: true, failureReason: "access", finishedAt: timestamp } },
@@ -232,7 +232,7 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network must stay offline"));
     const prepared = await prepare(await archive());
     try {
-      expect(prepared.manifest?.version).toBe(7);
+      expect(prepared.manifest?.version).toBe(DATA_FORMAT_VERSION);
       expect(prepared.data!.savedItems![0]).toMatchObject({ url, metadata: { siteName: "YouTube · Channel" }, article: { sourceUrl: url } });
       expect(JSON.stringify(prepared.data)).not.toMatch(/failureReason|metadataJob/);
       await imports.restoreBackupData(owner, prepared);
@@ -246,7 +246,7 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
     } finally { await imports.disposePreparedImport(prepared); }
   });
 
-  it("operational restore replaces v7 Saved Items and fences an active old worker", async () => {
+  it("operational restore replaces Saved Items and fences an active old worker", async () => {
     const prepared = await prepare(await archive());
     const token = "old-token";
     await db.savedArticleJob.create({ data: { savedItemId: itemId, sourceUrl, generation: "old-generation", status: "running",
@@ -275,6 +275,14 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
       const copy = await restoredItem();
       expect(copy.id === itemId).toBe(version < 6);
       expect(copy.article === null).toBe(version === 6);
+    } finally { await imports.disposePreparedImport(prepared); }
+  });
+
+  it("restores a v7 backup with an archived article", async () => {
+    const prepared = await prepare(await archive((_data, manifest) => { manifest.version = 7; }));
+    try {
+      await imports.restoreBackupData(owner, prepared);
+      expect((await restoredItem()).article).not.toBeNull();
     } finally { await imports.disposePreparedImport(prepared); }
   });
 
@@ -323,7 +331,7 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
       if (problem === "foreign-upload") article.images[0].attachmentKey = "foreign-user-upload-id";
       if (problem === "mime") data.attachments[0].mimeType = "application/pdf";
       if (problem === "block") article.blocks.push({ type: "image", key: "bad", alt: "Invalid" });
-      if (problem === "version") Object.assign(manifest, { version: 8 });
+      if (problem === "version") Object.assign(manifest, { version: DATA_FORMAT_VERSION + 1 });
     });
     await expect(prepare(file)).rejects.toBeDefined();
     expect((await restoredItem()).id).toBe(itemId);
@@ -392,7 +400,7 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
     expect(built.data.attachments).toEqual([]);
   });
 
-  it("creates a verified v7 safety backup before operational restore and can restore that copy", async () => {
+  it("creates a verified safety backup before operational restore and can restore that copy", async () => {
     const file = await archive();
     await db.savedItem.update({ where: { id: itemId }, data: { text: "Latest user change" } });
     const service = await import("./backup-restore-service");
@@ -404,7 +412,7 @@ describe.skipIf(!enabled)("Saved Articles portable backup v7", () => {
     const safety = await backup.backupRecordFile(result.safetyBackupId);
     const prepared = await prepare(safety.filePath);
     try {
-      expect(prepared.manifest?.version).toBe(7);
+      expect(prepared.manifest?.version).toBe(DATA_FORMAT_VERSION);
       expect(prepared.data!.savedItems![0].text).toBe("Latest user change");
       await imports.restoreBackupData(owner, prepared);
       const copy = await restoredItem();

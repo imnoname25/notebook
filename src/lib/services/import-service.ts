@@ -547,6 +547,7 @@ async function createPortableData(
           mode === "import"
             ? uniqueImportedTitle(notebook.title, existingTitles)
             : notebook.title,
+        visualAppearance: notebook.visualAppearance ?? {},
         icon: notebook.icon,
         color: notebook.color,
         coverType: notebook.coverType ?? "none",
@@ -589,6 +590,7 @@ async function createPortableData(
               ? sectionIds.get(section.parentKey)!
               : null,
             title: section.title,
+            visualAppearance: section.visualAppearance ?? {},
             icon: section.icon,
             color: section.color ?? "default",
             sortOrder: section.sortOrder,
@@ -625,6 +627,7 @@ async function createPortableData(
             id,
             sectionId: sectionIds.get(section.key)!,
             title: page.title,
+            visualAppearance: page.visualAppearance ?? {},
             icon: page.icon ?? null,
             color: page.color ?? "default",
             backgroundType: page.backgroundType ?? "default",
@@ -786,6 +789,7 @@ export async function commitImport(
           id,
           sectionId: section.id,
           title: source.title,
+          visualAppearance: source.visualAppearance ?? {},
           icon: source.icon ?? null,
           color: source.color ?? "default",
           backgroundType: source.backgroundType ?? "default",

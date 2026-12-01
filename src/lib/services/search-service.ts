@@ -3,6 +3,7 @@ import { resolveSavedItemTitle } from "@/lib/saved-item-title";
 import { db } from "@/lib/db";
 import type { SearchFilters } from "@/lib/workspace-search";
 import { hashtagQuery } from "@/lib/hashtags";
+import { inheritedVisualAppearance, readVisualAppearance, resolveSectionVisual } from "@/lib/visual-appearance";
 import { isSimplePrefixSearch } from "@/lib/search-query";
 
 export const SEARCH_QUERY_MAX_LENGTH = 300;
@@ -17,6 +18,7 @@ export type SearchResult = {
   notebookTitle: string;
   notebookColor: string;
   notebookIcon: string;
+  visualAppearance?: unknown;
   sectionId?: string;
   sectionTitle?: string;
   updatedAt?: string;
@@ -33,6 +35,7 @@ type SearchRow = {
   notebookTitle: string;
   notebookColor: string;
   notebookIcon: string;
+  visualAppearance?: unknown;
   sectionId: string | null;
   sectionTitle: string | null;
   snippet: string | null;
@@ -105,7 +108,7 @@ export async function searchNotebook(userId: string, rawQuery: string, limit = S
       SELECT 'page'::text AS type, page.id, page.title,
              notebook.id AS "notebookId", notebook.title AS "notebookTitle",
              notebook.color AS "notebookColor", notebook.icon AS "notebookIcon",
-             section.id AS "sectionId", section.title AS "sectionTitle",
+             section.id AS "sectionId", section.title AS "sectionTitle", page."visualAppearance",
              CASE WHEN to_tsvector('simple', coalesce(page."searchText", '')) @@ input.query
                THEN ts_headline('simple', page."searchText", input.query,
                  'StartSel=${Prisma.raw(START)}, StopSel=${Prisma.raw(STOP)}, MaxWords=22, MinWords=8, ShortWord=2')
@@ -126,7 +129,7 @@ export async function searchNotebook(userId: string, rawQuery: string, limit = S
         ${pageScope}
       UNION ALL
       SELECT 'section', section.id, section.title, notebook.id, notebook.title, notebook.color, notebook.icon,
-             section.id, section.title, NULL, section."updatedAt", 200, ts_rank_cd(section."searchVector", input.query, 32), section."updatedAt"
+             section.id, section.title, section."visualAppearance", NULL, section."updatedAt", 200, ts_rank_cd(section."searchVector", input.query, 32), section."updatedAt"
       FROM "Section" section JOIN "Notebook" notebook ON notebook.id = section."notebookId"
       CROSS JOIN search_input input
       WHERE notebook."userId" = ${userId} AND section."deletedAt" IS NULL AND notebook."deletedAt" IS NULL
@@ -135,14 +138,14 @@ export async function searchNotebook(userId: string, rawQuery: string, limit = S
         ${filters.sectionId ? Prisma.sql`AND section.id = ${filters.sectionId}` : Prisma.empty}
       UNION ALL
       SELECT 'notebook', notebook.id, notebook.title, notebook.id, notebook.title, notebook.color, notebook.icon,
-             NULL, NULL, NULL, notebook."updatedAt", 100, ts_rank_cd(notebook."searchVector", input.query, 32), notebook."updatedAt"
+             NULL, NULL, notebook."visualAppearance", NULL, notebook."updatedAt", 100, ts_rank_cd(notebook."searchVector", input.query, 32), notebook."updatedAt"
       FROM "Notebook" notebook CROSS JOIN search_input input
       WHERE notebook."userId" = ${userId} AND notebook."deletedAt" IS NULL AND ${!pagesOnly && !filters.sectionId}
         AND (notebook."searchVector" @@ input.query OR lower(notebook.title) LIKE '%' || input.normalized || '%')
         ${filters.notebookId ? Prisma.sql`AND notebook.id = ${filters.notebookId}` : Prisma.empty}
       UNION ALL
       SELECT 'quickNote', note.id, coalesce(nullif(note.title, ''), left(note.body, 80)), '', '', 'default', 'notebook',
-             NULL, NULL,
+             NULL, NULL, NULL::jsonb,
              CASE WHEN ${query !== ""} THEN ts_headline('simple', note.body, input.query,
                'StartSel=${Prisma.raw(START)}, StopSel=${Prisma.raw(STOP)}, MaxWords=22, MinWords=8, ShortWord=2') ELSE left(note.body, 180) END,
              note."updatedAt", 250, 0, note."updatedAt"
@@ -154,7 +157,7 @@ export async function searchNotebook(userId: string, rawQuery: string, limit = S
         ${until ? Prisma.sql`AND note."updatedAt" < ${until}` : Prisma.empty}
         ${tags.length ? Prisma.join(tags.map(tag => Prisma.sql`AND EXISTS (SELECT 1 FROM "QuickNoteTag" link JOIN "Tag" tag ON tag.id = link."tagId" WHERE link."quickNoteId" = note.id AND tag."userId" = ${userId} AND tag.normalized = ${tag})`), " ") : Prisma.empty}
       UNION ALL
-      SELECT 'savedItem', saved.id, ${savedTitle}, '', '', 'default', 'notebook', NULL, NULL,
+      SELECT 'savedItem', saved.id, ${savedTitle}, '', '', 'default', 'notebook', NULL, NULL, NULL::jsonb,
              CASE WHEN ${query !== ""} THEN ts_headline('simple', ${savedSnippet}, input.query,
                'StartSel=${Prisma.raw(START)}, StopSel=${Prisma.raw(STOP)}, MaxWords=22, MinWords=8, ShortWord=2')
                ELSE left(${savedSnippet}, 180) END,
@@ -182,11 +185,32 @@ export async function searchNotebook(userId: string, rawQuery: string, limit = S
     ) result
     ORDER BY priority DESC, score DESC, recency DESC, title ASC, id ASC
   `);
-  return { results: rows.slice(0, take).map((row): SearchResult => {
+  const results = rows.slice(0, take);
+  const booksWithInheritance = [...new Set(results.filter((row) =>
+    row.sectionId && readVisualAppearance(row.visualAppearance).inherit,
+  ).map((row) => row.notebookId))];
+  const books = booksWithInheritance.length ? await db.notebook.findMany({
+    where: { userId, id: { in: booksWithInheritance }, deletedAt: null },
+    select: {
+      id: true,
+      visualAppearance: true,
+      sections: { where: { deletedAt: null }, select: { id: true, parentId: true, visualAppearance: true } },
+    },
+  }) : [];
+  return { results: results.map((row): SearchResult => {
     const title = row.savedTitleInput ? resolveSavedItemTitle(row.savedTitleInput) : row.title;
+    const ownVisual = readVisualAppearance(row.visualAppearance);
+    const book = books.find((item) => item.id === row.notebookId);
+    const section = book?.sections.find((item) => item.id === row.sectionId);
+    const sectionAppearance = section && book
+      ? resolveSectionVisual(section, book.sections, readVisualAppearance(book.visualAppearance))
+      : {};
+    const visualAppearance = ownVisual.inherit
+      ? row.type === "section" ? sectionAppearance : inheritedVisualAppearance(ownVisual, sectionAppearance)
+      : ownVisual;
     return {
       type: row.type, id: row.id, title, titleParts: highlightTitle(title, query),
-      notebookId: row.notebookId, notebookTitle: row.notebookTitle, notebookColor: row.notebookColor, notebookIcon: row.notebookIcon,
+      notebookId: row.notebookId, notebookTitle: row.notebookTitle, notebookColor: row.notebookColor, notebookIcon: row.notebookIcon, visualAppearance,
       ...(row.sectionId ? { sectionId: row.sectionId } : {}), ...(row.sectionTitle ? { sectionTitle: row.sectionTitle } : {}),
       ...(row.updatedAt ? { updatedAt: row.updatedAt.toISOString() } : {}),
       ...(row.snippet ? { snippet: row.snippet.replaceAll(START, "").replaceAll(STOP, ""), snippetParts: parseSearchHeadline(row.snippet) } : {}),

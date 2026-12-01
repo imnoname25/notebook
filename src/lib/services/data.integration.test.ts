@@ -12,6 +12,8 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DATA_FORMAT_VERSION } from "@/lib/data-format";
 
+const pageVisual = { icon: "lucide:database", inherit: true, mode: "tint", accent: "#345678", width: "narrow", size: 18 };
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const enabled = Boolean(databaseUrl) && process.env.TEST_RESET_DATABASE === "1";
 if (enabled) process.env.DATABASE_URL = databaseUrl;
@@ -108,6 +110,7 @@ describe.skipIf(!enabled)("portable data and attachment integration", () => {
         backgroundPosition: "bottom",
         backgroundOverlay: "strong",
         appearancePreset: "focus",
+        visualAppearance: pageVisual,
       },
     });
     ids = {
@@ -135,6 +138,7 @@ describe.skipIf(!enabled)("portable data and attachment integration", () => {
       backgroundPosition: "bottom",
       backgroundOverlay: "strong",
       appearancePreset: "focus",
+      visualAppearance: pageVisual,
       backgroundAttachmentKey: "attachment-1",
     });
     expect(result.attachments).toHaveLength(1);
@@ -171,6 +175,7 @@ describe.skipIf(!enabled)("portable data and attachment integration", () => {
         backgroundPosition: "bottom",
         backgroundOverlay: "strong",
         appearancePreset: "focus",
+        visualAppearance: pageVisual,
       });
       const importedUpload = await db.upload.findFirstOrThrow({
         where: { pageId: page.id },
