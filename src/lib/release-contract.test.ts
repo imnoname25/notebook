@@ -6,10 +6,15 @@ describe("release channel contract", () => {
   const android = readFileSync(".github/workflows/android-build.yml", "utf8");
   const template = readFileSync("unraid/notebook.xml", "utf8");
 
-  it("publishes edge from main and latest only from stable tags", () => {
-    expect(workflow).toContain("type=raw,value=edge,enable={{is_default_branch}}");
-    expect(workflow).toContain("type=raw,value=latest");
-    expect(workflow).toContain("!contains(github.ref_name, '-')");
+  it("publishes latest only from an explicitly promoted stable tag", () => {
+    const publish = workflow.split("\n  publish:")[1];
+    expect(publish).toContain("github.event_name == 'workflow_dispatch' && inputs.promote_production == true");
+    expect(publish).toContain("github.ref_type == 'tag'");
+    expect(publish).toContain("Confirm stable production publication");
+    expect(publish).toContain('node scripts/check-release-version.mjs');
+    expect(publish).toContain("type=raw,value=latest");
+    expect(publish).not.toContain("type=raw,value=edge");
+    expect(publish).not.toContain("type=raw,value=main");
     expect(template).toContain("ghcr.io/imnoname25/notebook:latest");
   });
 
@@ -34,7 +39,10 @@ describe("release channel contract", () => {
     expect(publish).toContain("cache-to: type=gha,mode=max,scope=notebook-multiarch");
     const verification = publish.indexOf("- name: Verify published registry digest, tags and platforms");
     expect(verification).toBeGreaterThan(publish.indexOf("- name: Build and publish multi-arch image"));
-    expect(verification).toBeLessThan(publish.indexOf("- name: Bind published digest to checked source"));
+    const bind = publish.indexOf("- name: Bind published digest to this attempt");
+    expect(verification).toBeLessThan(bind);
+    expect(bind).toBeLessThan(publish.indexOf("- name: Upload stable publication manifest"));
+    expect(publish).toContain("notebook-image-${{ github.sha }}-attempt-${{ github.run_attempt }}");
     expect(publish).toContain('imagetools inspect "$IMAGE@$EXPECTED_DIGEST"');
     expect(publish).toContain('imagetools inspect "$tag"');
     expect(publish).toContain('[[ "$actual_digest" != "$EXPECTED_DIGEST" ]]');

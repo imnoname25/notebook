@@ -21,9 +21,9 @@ Delivery использует Windows x64 runner (`notebook-deploy`), PowerShell
 | Событие | Docker image | Android client |
 | --- | --- | --- |
 | PR в main | Web checks, packaging validators, Docker/PostgreSQL smoke test; без публикации | Client checks, Gradle debug lint/tests, APK artifact |
-| Push в main | Те же проверки, затем multi-arch GHCR | Те же проверки, debug APK в Actions Artifacts |
-| Stable tag vX.Y.Z | Проверка версии, проверки и smoke, затем release image tags | Проверка версии, debug checks, web checks, signed release lint/tests/APK/AAB, GitHub Release |
-| Ручной workflow_dispatch | Проверки; публикация Docker только на main или stable release tag | Debug checks; release job только на stable release tag |
+| Push в main | Те же проверки, включая smoke | Те же проверки, debug APK в Actions Artifacts |
+| Stable tag vX.Y.Z | Проверка версии, проверки и smoke | Проверка версии, debug checks, web checks, signed release lint/tests/APK/AAB, GitHub Release |
+| Ручной Docker workflow_dispatch на стабильном теге с promote_production=true | Проверки, smoke и stable multi-arch GHCR | — |
 
 Node.js 24 соответствует Dockerfile. Android использует Java 21, AGP 8.13.0,
 Gradle Wrapper 8.14.3, compile/target SDK 36 и Build Tools 35.0.0 (default AGP 8.13).
@@ -44,9 +44,8 @@ Workflow не передаёт production secrets в Docker build. Job permissio
 `packages: write` предоставляется только Docker publish, `contents: write` — Android release.
 Concurrency сериализует запуски одного ref без отмены уже начавшейся публикации.
 
-GHCR сохраняет существующие `edge`, `latest`, version tags и короткий `sha-*`.
-Дополнительно публикуются `main` и `sha-<полный 40-символьный SHA>`.
-`main`/`edge` обновляются только веткой main, `latest` — только стабильным релизом.
+Стабильная публикация обновляет `latest`, версионные теги и короткий и полный `sha-*`.
+Существующие `main` и `edge` этот workflow больше не обновляет.
 Unraid XML и Compose по-прежнему используют `latest`; их production channel не переключается.
 Для production обновления и отката фиксируйте digest, поскольку tags можно переместить.
 
@@ -76,7 +75,7 @@ Keystore восстанавливается с правами только вл�
 
 1. По явной просьбе о новой версии выполнить `npm run version:set -- X.Y.Z`.
    Helper синхронизирует оба package.json, оба lock-файла, Android versionName и повышает versionCode.
-   Проверить изменения, пройти проверки, закоммитить и отправить main. Дождаться обоих зелёных workflow.
+   Проверить изменения, пройти проверки, закоммитить и отправить main. Дождаться успешных Docker и Android проверок main.
 2. Для просмотра плана: `npm run release -- vX.Y.Z`. Команда только читает локальное состояние;
    чистый main должен совпадать с локальным origin/main. План не запускает сборки и не создаёт tag.
 3. Только после отдельного разрешения создать релиз:
@@ -90,12 +89,14 @@ Gitleaks и Android client/debug lint/tests/APK. Любая ошибка пре�
 Повторный fetch защищает от изменения main за время проверок. После этого создаётся annotated
 tag ровно на проверенном SHA и отправляется только `refs/tags/vX.Y.Z`, без force.
 
-Push tag из локального Git запускает оба существующих workflow. Он не использует
+Push tag из локального Git запускает Android release и Docker-проверки. Для публикации GHCR
+после push тега вручную запустите **Docker image** на этом теге с `promote_production=true`.
+Release helper не использует
 `GITHUB_TOKEN` внутри workflow для создания tag: такие события обычно не запускают другие workflow.
 Если push tag не прошёл, локальный tag сохраняется: проверить remote и причину, затем отправить
 тот же tag; не перемещать и не удалять уже опубликованный release tag для исправления сборки.
 
-Оба workflow независимы: Android Release может появиться до завершения Docker publish.
+Android Release может появиться до завершения ручной Docker-публикации.
 Релиз готов к установке только после успеха ОБОИХ workflow и проверки GHCR digest + assets.
 При частичном сбое исправить причину и безопасно перезапустить failed job на том же SHA;
 если требуется изменение исходников — выпустить новую версию. Production не обновляется автоматически.
@@ -114,6 +115,19 @@ Push tag из локального Git запускает оба существ�
 `NOTEBOOK_UPDATE_IMAGE` описан в `.env.example`.
 
 
-## Studio 4.4-F production promotion
+## Подтверждение стабильной публикации
 
-Production image publication uses a manual `Docker image` workflow dispatch with `promote_production=true` on the reviewed `main` commit or version tag. The default input is false. Validation and runtime smoke remain required dependencies. Review source SHA, migration identity, backup/rollback and registry tags before this operation. Staging publication remains scoped to `staging/studio-4.4-e`. Unraid deployment has its separate manual approval procedure.
+Задание `publish` выполняется при ручном запуске **Docker image** на точном стабильном теге
+с `promote_production=true` после `validate` и `smoke`. Шаг **Confirm stable production
+publication** проверяет событие, полный ref, согласованную версию и SHA workflow. После проверки
+GHCR задание публикует `notebook-image-<SHA>-attempt-<N>/image.json` с идентификаторами запуска
+и попытки, тегом, версией, миграциями, digest и платформами.
+
+REST API возвращает задания конкретной попытки и запуск-владелец артефакта. Проверка Unraid
+закрепляет SHA-256 определения Docker workflow, сверяет успешные задания и обязательные шаги,
+проверяет время загрузки артефакта, разрешает тег в GitHub и сверяет данные GHCR. Для повтора
+используйте **Re-run all jobs**. Частичный повтор не является полным подтверждением новой попытки.
+Изменение Docker workflow требует отдельного review и обновления закреплённого хеша.
+
+Публикация образа не запускает deployment. Для него нужен отдельный manual workflow и Environment
+`production` по [production runbook](unraid-production.md).

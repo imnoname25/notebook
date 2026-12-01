@@ -81,12 +81,12 @@ Image updates are controlled by Unraid/Docker. Notebook does not pull or replace
 
 Published image tags are intended to be:
 
-- `edge` and `sha-<commit>` for `main` builds;
+- stable publication uses a manual Docker workflow run on the stable tag;
 - `v1.2.3`, `1.2` and `latest` for a release tag such as `v1.2.3`.
 
 `latest` is convenient for Unraid; record the image digest for a fixed rollback reference. Version/SHA tags remain registry tags and are not intrinsically immutable.
 
-For normal installations use `ghcr.io/imnoname25/notebook:latest` (`stable`). `main`/`edge` are testing channels; main also publishes full `sha-<commit>` tags. Before any update use the migration review and backup procedure below. Startup runs `prisma migrate deploy` before the non-root server starts, so clicking **Update** is already permission to apply the candidate migrations. Disable external auto-update tools for Notebook until this review has happened. Notebook has no self-updater.
+For normal installations use `ghcr.io/imnoname25/notebook:latest` (`stable`). Stable releases also publish full `sha-<commit>` tags. Before any update use the migration review and backup procedure below. Startup runs `prisma migrate deploy` before the non-root server starts, so clicking **Update** is already permission to apply the candidate migrations. Disable external auto-update tools for Notebook until this review has happened. Notebook has no self-updater.
 
 ## Безопасное ручное обновление и откат
 

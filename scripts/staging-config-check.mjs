@@ -24,7 +24,7 @@ for (const [name, change] of [
 ]) test(`rejects ${name}`, () => { const config = structuredClone(compose);change(config);assert.throws(() => validateStaging(config)); });
 test("staging publication cannot write production tags", () => {
   assert.deepEqual(workflow.on.push.branches, ["main", "staging/studio-4.4-e", "staging/editor-release-g"]);
-  assert.equal(workflow.jobs.publish.if, "github.event_name == 'workflow_dispatch' && inputs.promote_production && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))");
+  assert.equal(workflow.jobs.publish.if, "github.event_name == 'workflow_dispatch' && inputs.promote_production == true && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')");
   const job = workflow.jobs["publish-staging"];
   assert.equal(job.if, "(github.ref == 'refs/heads/staging/studio-4.4-e' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/staging/editor-release-g' && github.event_name == 'push')");
   assert.equal(job.needs, "smoke");assert.equal(workflow.jobs.smoke.needs, "validate");
@@ -57,4 +57,25 @@ test("CLI failures do not disclose config or secret operands", () => {
 test("production promotion requires explicit manual opt-in", () => {
   assert.equal(workflow.on.workflow_dispatch.inputs.promote_production.default, false);
   assert.equal(workflow.on.workflow_dispatch.inputs.promote_production.type, "boolean");
+});
+
+
+test("stable publication proves its conditions and binds the manifest after registry verification", () => {
+  const job = workflow.jobs.publish;
+  assert.equal(job.needs, "smoke");
+  const steps = job.steps;
+  const position = name => steps.findIndex(step => step.name === name);
+  const gate = position("Confirm stable production publication");
+  const build = position("Build and publish multi-arch image");
+  const verify = position("Verify published registry digest, tags and platforms");
+  const upload = position("Upload stable publication manifest");
+  assert.ok(gate >= 0 && gate < build && build < verify && verify < upload);
+  assert.match(steps[gate].run, /GITHUB_REF_TYPE.*tag/);
+  assert.match(steps[gate].run, /GITHUB_WORKFLOW_SHA/);
+  assert.match(steps[gate].run, /check-release-version/);
+  assert.equal(steps[upload].with.name, "notebook-image-${{ github.sha }}-attempt-${{ github.run_attempt }}");
+  for (const step of [steps[gate], steps[build], steps[verify], steps[upload]]) {
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+  }
 });

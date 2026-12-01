@@ -1,4 +1,5 @@
 """HTTPS-only GitHub approval metadata. Never connects to Unraid or accepts arbitrary URLs."""
+import base64
 import datetime as dt
 import io
 import json
@@ -14,6 +15,20 @@ from pathlib import Path
 from deploy_core import REPOSITORY, checksum, digest, hash_bytes, manifest, require
 
 MAX_BYTES = 1024 * 1024
+DOCKER_WORKFLOW = ".github/workflows/docker-publish.yml"
+TRUSTED_DOCKER_WORKFLOW_SHA256 = "7dd598a9c040ee81e305d2cdb6886c02af1cae9d11104734bf81f2c7fbdffe6c"
+PUBLICATION_STEPS = (
+    "Confirm stable production publication",
+    "Verify published registry digest, tags and platforms",
+    "Upload stable publication manifest",
+)
+PLATFORMS = ["linux/amd64", "linux/arm64"]
+REGISTRY_TYPES = ", ".join((
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+))
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -38,12 +53,21 @@ class GitHub:
         require(len(raw) <= MAX_BYTES, "github-response-too-large")
         return json.loads(raw)
 
-    def artifact(self, run_id, name, filename):
+    def artifact(self, run_id, name, filename, publication_job=None):
         require(re.fullmatch("[1-9][0-9]*", str(run_id)), "invalid-run-id")
         artifacts = self.api(f"/actions/runs/{run_id}/artifacts?per_page=100")
+        if publication_job is not None:
+            require(artifacts.get("total_count") == len(artifacts["artifacts"]), "incomplete-publication-artifacts")
         matches = [a for a in artifacts["artifacts"] if a["name"] == name and not a["expired"]]
         require(len(matches) == 1, "missing-or-ambiguous-artifact")
         entry = matches[0]
+        if publication_job is not None:
+            owner = entry.get("workflow_run") or {}
+            require(owner.get("id") == int(run_id) and owner.get("head_sha") == publication_job["head_sha"], "wrong-publication-artifact-run")
+            created = dt.datetime.fromisoformat(entry["created_at"])
+            started = dt.datetime.fromisoformat(publication_job["started_at"])
+            ended = dt.datetime.fromisoformat(publication_job["completed_at"])
+            require(started <= created <= ended, "publication-artifact-outside-attempt")
         require(entry["size_in_bytes"] <= MAX_BYTES, "artifact-too-large")
         checksum(entry.get("digest", "").removeprefix("sha256:"))
         try:
@@ -90,12 +114,114 @@ class GitHub:
         require(any(row.get("state") == "approved" and row.get("user", {}).get("id") in reviewers and any(env.get("id") == environment_id for env in row.get("environments", [])) for row in history), "recorded-environment-review-required")
 
 
+def registry_bytes(path, headers=None, allow_blob_redirect=False):
+    opener = urllib.request.build_opener(NoRedirect())
+    request = urllib.request.Request("https://ghcr.io" + path, headers=headers or {})
+    try:
+        response = opener.open(request, timeout=30)
+    except urllib.error.HTTPError as error:
+        require(allow_blob_redirect and error.code in (302, 307), "registry-request-failed")
+        location = error.headers.get("Location", "")
+        target = urllib.parse.urlsplit(location)
+        require(target.scheme == "https" and target.netloc == "pkg-containers.githubusercontent.com",
+                "registry-redirect-denied")
+        response = opener.open(location, timeout=30)
+    with response:
+        raw = response.read(MAX_BYTES + 1)
+    require(len(raw) <= MAX_BYTES, "registry-response-too-large")
+    return raw
+
+
+def verify_registry(value):
+    expected = digest(value["image"]).split("@", 1)[1]
+    scope = urllib.parse.urlencode({"service": "ghcr.io", "scope": f"repository:{REPOSITORY}:pull"})
+    token = json.loads(registry_bytes("/token?" + scope))["token"]
+    headers = {"Authorization": "Bearer " + token, "Accept": REGISTRY_TYPES}
+    prefix = f"/v2/{REPOSITORY}"
+
+    def checked_json(path, expected_digest, blob=False):
+        require(isinstance(expected_digest, str) and re.fullmatch("sha256:[0-9a-f]{64}", expected_digest),
+                "invalid-registry-digest")
+        raw = registry_bytes(prefix + path, headers, allow_blob_redirect=blob)
+        require("sha256:" + hash_bytes(raw) == expected_digest, "registry-digest-mismatch")
+        return json.loads(raw)
+
+    index = checked_json("/manifests/" + value["ref"].removeprefix("refs/tags/"), expected)
+    descriptor = {}
+    for item in index.get("manifests", []):
+        platform = item.get("platform", {})
+        name = f"{platform.get('os')}/{platform.get('architecture')}"
+        if name in PLATFORMS:
+            require(name not in descriptor, "ambiguous-registry-platform")
+            descriptor[name] = item["digest"]
+    require(set(descriptor) == set(PLATFORMS), "missing-registry-platform")
+    amd64 = descriptor["linux/amd64"]
+    image = checked_json("/manifests/" + amd64, amd64)
+    config_digest = image["config"]["digest"]
+    config = checked_json("/blobs/" + config_digest, config_digest, blob=True)
+    require(config.get("os") == "linux" and config.get("architecture") == "amd64", "wrong-registry-platform")
+    require(config["config"]["Labels"].get("org.opencontainers.image.revision") == value["sha"],
+            "registry-oci-revision-mismatch")
+
+
+def verify_release_tag(github, ref, sha):
+    tag = ref.removeprefix("refs/tags/")
+    result = github.api("/git/ref/tags/" + tag)
+    require(result.get("ref") == ref, "wrong-release-tag")
+    obj = result["object"]
+    if obj["type"] == "tag":
+        require(re.fullmatch("[0-9a-f]{40}", obj["sha"]), "invalid-annotated-tag")
+        annotated = github.api("/git/tags/" + obj["sha"])
+        require(annotated.get("sha") == obj["sha"] and annotated.get("tag") == tag, "wrong-annotated-tag")
+        obj = annotated["object"]
+    require(obj["type"] == "commit" and obj["sha"] == sha, "release-tag-sha-mismatch")
+
+
 def build_manifest(github, run_id):
     run = github.run(run_id, "docker-publish.yml")
-    require(run["event"] == "push", "tag-push-build-required")
-    raw = github.artifact(run_id, "notebook-image-" + run["head_sha"], "image.json")
+    sha, attempt = run["head_sha"], run["run_attempt"]
+    require(run.get("event") == "workflow_dispatch", "manual-publication-required")
+    require(run.get("id") == int(run_id) and type(attempt) is int and attempt > 0
+            and re.fullmatch("[0-9a-f]{40}", sha), "invalid-publication-run-identity")
+    definition = github.api("/actions/workflows/docker-publish.yml")
+    require(definition.get("path") == DOCKER_WORKFLOW and run.get("workflow_id") == definition.get("id")
+            and type(definition.get("id")) is int, "wrong-publication-workflow")
+    source = github.api("/contents/" + DOCKER_WORKFLOW + "?ref=" + sha)
+    require(source.get("encoding") == "base64" and
+            hash_bytes(base64.b64decode(source["content"])) == TRUSTED_DOCKER_WORKFLOW_SHA256,
+            "publication-workflow-not-reviewed")
+
+    # GitHub scopes this endpoint to one attempt. Re-running only failed jobs is insufficient:
+    # all three jobs must be successful in the selected attempt.
+    jobs = github.api(f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+    require(jobs.get("total_count") == len(jobs["jobs"]), "incomplete-publication-jobs")
+    for name in ("validate", "smoke", "publish"):
+        matches = [job for job in jobs["jobs"] if job["name"] == name]
+        require(len(matches) == 1, "missing-or-ambiguous-publication-job")
+        job = matches[0]
+        require(job.get("run_id") == int(run_id) and job.get("head_sha") == sha
+                and job.get("run_attempt") == attempt
+                and job.get("status") == "completed" and job.get("conclusion") == "success",
+                "publication-job-not-successful")
+    for name in PUBLICATION_STEPS:
+        matches = [step for step in job["steps"] if step["name"] == name]
+        require(len(matches) == 1 and matches[0].get("status") == "completed"
+                and matches[0].get("conclusion") == "success", "publication-step-not-successful")
+
+    name = f"notebook-image-{sha}-attempt-{attempt}"
+    raw = github.artifact(run_id, name, "image.json", publication_job=job)
     value = manifest(json.loads(raw))
-    require(value["sha"] == run["head_sha"], "build-sha-mismatch")
+    require(value["sha"] == sha, "build-sha-mismatch")
+    require(value.get("workflow") == DOCKER_WORKFLOW and type(value.get("run_id")) is int
+            and value["run_id"] == int(run_id) and type(value.get("run_attempt")) is int
+            and value["run_attempt"] == attempt and value.get("event") == run["event"]
+            and value.get("promote_production") is True and value.get("platforms") == PLATFORMS,
+            "publication-manifest-identity-mismatch")
+    verify_release_tag(github, value["ref"], sha)
+    verify_registry(value)
+    current = github.run(run_id, "docker-publish.yml")
+    require(current.get("run_attempt") == attempt and current.get("head_sha") == sha,
+            "publication-attempt-changed")
     return value, raw
 
 

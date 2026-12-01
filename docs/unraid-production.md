@@ -143,9 +143,16 @@ secrets и существующие GHCR publishing settings сохраняют�
 
 ## Подготовка и миграции
 
-1. Выбрать успешный **tag push** run существующего `docker-publish.yml` для `vX.Y.Z`.
-   `notebook-image-<sourceSHA>/image.json` содержит digest/version/source SHA/migration checksums.
-   Проверить source/release и CI checks; новый release создаётся только отдельной командой.
+1. Выбрать успешный ручной запуск **Docker image** на стабильном теге `vX.Y.Z` с
+   `promote_production=true`. В этой же попытке должны успешно завершиться `validate`, `smoke`,
+   `publish`, подтверждение условий, проверка GHCR и загрузка манифеста.
+   Артефакт `notebook-image-<sourceSHA>-attempt-<N>/image.json` привязывает digest, версию,
+   ref, исходный SHA и контрольные суммы миграций к конкретной попытке. При повторе запускать
+   все задания. Verifier сверяет закреплённое определение workflow, тег в GitHub, digest
+   версионного тега и OCI revision `linux/amd64` в GHCR. Ему нужен HTTPS-доступ к GitHub API,
+   GHCR и CDN конфигурации образов; при недоступности свидетельств операция прекращается.
+   Перед применением контракта отдельно проверить и штатно обновить локальный `approval.py`
+   и соответствующий pin в профиле Unraid. Сам релиз локальный код или pins не обновляет.
 2. В maintenance window без GUI updates/DB writers выполнить локально
    `python3 /.../lib/deploy.py --config /.../deployment.local.json preflight`. Печатаются только
    допустимые текущие RepoDigests. Прежний digest брать из **текущего image ID**, не разрешать latest
